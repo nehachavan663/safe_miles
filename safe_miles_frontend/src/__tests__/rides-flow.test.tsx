@@ -1,0 +1,1252 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import App from '../App'
+import { testUser } from '../test/fixtures'
+import type {
+  LocationSuggestion,
+  Ride,
+  RideMatch,
+  RideMatchSearch,
+  RideMatchesResponse,
+  SelectedLocation,
+} from '../types'
+import { formatDateTime } from '../utils/format'
+
+const authMocks = vi.hoisted(() => ({
+  fetchCurrentUser: vi.fn(),
+  loginAccount: vi.fn(),
+  logoutAccount: vi.fn(),
+  registerAccount: vi.fn(),
+  updateCurrentUser: vi.fn(),
+}))
+
+const rideMocks = vi.hoisted(() => ({
+  createRide: vi.fn(),
+  updateRide: vi.fn(),
+  fetchRides: vi.fn(),
+  fetchMyRides: vi.fn(),
+  fetchRide: vi.fn(),
+  cancelRide: vi.fn(),
+  deleteRide: vi.fn(),
+  hideRide: vi.fn(),
+  fetchRideMatches: vi.fn(),
+}))
+
+const bookingMocks = vi.hoisted(() => ({
+  createJoinRequest: vi.fn(),
+  fetchIncomingRequests: vi.fn(),
+  fetchOutgoingRequests: vi.fn(),
+  fetchMyBookings: vi.fn(),
+  approveJoinRequest: vi.fn(),
+  rejectJoinRequest: vi.fn(),
+  cancelJoinRequest: vi.fn(),
+}))
+
+const geocodingMocks = vi.hoisted(() => ({
+  searchLocations: vi.fn(),
+  resolveMapLocation: vi.fn(),
+  createMapFallbackLocation: vi.fn(),
+}))
+
+const routingMocks = vi.hoisted(() => ({
+  fetchRoadRoute: vi.fn(),
+}))
+
+vi.mock('../services/auth', () => authMocks)
+vi.mock('../services/rides', () => rideMocks)
+vi.mock('../services/bookings', () => bookingMocks)
+vi.mock('../services/geocoding', () => geocodingMocks)
+vi.mock('../services/routing', () => routingMocks)
+vi.mock('../components/LocationMapPicker', async () => {
+  const React = await import('react')
+
+  return {
+    LocationMapPicker: (props: {
+      onSelect: (
+        target: 'pickup' | 'destination',
+        latitude: number,
+        longitude: number,
+      ) => void
+    }) =>
+      React.createElement(
+        'div',
+        null,
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () => props.onSelect('pickup', 12.9716, 77.5946),
+          },
+          'Set pickup from map',
+        ),
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () => props.onSelect('destination', 12.9352, 77.6245),
+          },
+          'Set destination from map',
+        ),
+      ),
+  }
+})
+
+const pickupSuggestion: LocationSuggestion = {
+  id: 'photon:pickup',
+  name: 'Indiranagar',
+  label: 'Indiranagar, Bengaluru, Karnataka',
+  address: '100 Feet Road, Indiranagar, Bengaluru, Karnataka, India',
+  area: 'Indiranagar',
+  city: 'Bengaluru',
+  state: 'Karnataka',
+  country: 'India',
+  latitude: 12.9719,
+  longitude: 77.6412,
+}
+
+const destinationSuggestion: LocationSuggestion = {
+  id: 'photon:destination',
+  name: 'Koramangala',
+  label: 'Koramangala, Bengaluru, Karnataka',
+  address: '80 Feet Road, Koramangala, Bengaluru, Karnataka, India',
+  area: 'Koramangala',
+  city: 'Bengaluru',
+  state: 'Karnataka',
+  country: 'India',
+  latitude: 12.9352,
+  longitude: 77.6245,
+}
+
+const mapPickup: SelectedLocation = {
+  ...pickupSuggestion,
+  name: 'Map pickup',
+  label: 'Map pickup, Bengaluru',
+  source: 'map',
+  manuallyAdjusted: true,
+}
+
+const mapDestination: SelectedLocation = {
+  ...destinationSuggestion,
+  name: 'Map destination',
+  label: 'Map destination, Bengaluru',
+  source: 'map',
+  manuallyAdjusted: true,
+}
+
+const ride: Ride = {
+  id: 'ride-1',
+  driver_id: testUser.id,
+  origin_name: 'Indiranagar, Bengaluru',
+  origin_latitude: '12.971900',
+  origin_longitude: '77.641200',
+  destination_name: 'Koramangala, Bengaluru',
+  destination_latitude: '12.935200',
+  destination_longitude: '77.624500',
+  departure_time: '2030-01-01T10:00:00Z',
+  available_seats: 3,
+  price_per_seat: '250.00',
+  vehicle_model: 'Honda City',
+  vehicle_plate: 'KA01AB1234',
+  women_only: true,
+  status: 'scheduled',
+  created_at: '2026-11-24T10:00:00Z',
+  driver: {
+    id: testUser.id,
+    full_name: 'Meera Nair',
+    username: 'meera.nair',
+  },
+}
+
+const cancelledRide: Ride = {
+  ...ride,
+  id: 'ride-2',
+  status: 'cancelled',
+  departure_time: '2026-11-25T10:00:00Z',
+}
+
+const completedRide: Ride = {
+  ...ride,
+  id: 'ride-3',
+  status: 'completed',
+  departure_time: '2026-11-24T10:00:00Z',
+}
+
+const secondScheduledRide: Ride = {
+  ...ride,
+  id: 'ride-4',
+  origin_name: 'Whitefield, Bengaluru',
+  destination_name: 'Electronic City, Bengaluru',
+  departure_time: '2030-01-02T10:00:00Z',
+}
+
+const matchSearch: RideMatchSearch = {
+  pickup_name: pickupSuggestion.label,
+  pickup_latitude: '12.971900',
+  pickup_longitude: '77.641200',
+  destination_name: destinationSuggestion.label,
+  destination_latitude: '12.935200',
+  destination_longitude: '77.624500',
+  desired_departure_time: '2030-01-01T10:00:00Z',
+  time_flexibility_minutes: 30,
+  seats_required: 1,
+  women_only: true,
+  women_only_eligible: true,
+  eligibility_note: null,
+}
+
+const match: RideMatch = {
+  ride_id: ride.id,
+  driver: ride.driver,
+  origin_name: ride.origin_name,
+  origin_latitude: ride.origin_latitude,
+  origin_longitude: ride.origin_longitude,
+  destination_name: ride.destination_name,
+  destination_latitude: ride.destination_latitude,
+  destination_longitude: ride.destination_longitude,
+  departure_time: ride.departure_time,
+  available_seats: ride.available_seats,
+  price_per_seat: ride.price_per_seat,
+  vehicle_model: ride.vehicle_model,
+  vehicle_plate: ride.vehicle_plate,
+  women_only: ride.women_only,
+  status: ride.status,
+  compatibility_score: 92.4,
+  route_compatibility_score: 95,
+  time_compatibility_score: 90,
+  proximity_score: 88,
+  preference_score: 100,
+  pickup_distance_km: 0.4,
+  destination_distance_km: 0.6,
+  departure_time_difference_minutes: 5,
+  direction_difference_degrees: 8,
+  explanations: [
+    'Pickup is approximately 0.4 km from your request.',
+    'Departure matches your preferred time.',
+    'This is a women-only ride matching your stated preference.',
+  ],
+  route_estimation_note:
+    'Route compatibility is estimated from endpoint coordinates.',
+}
+
+type User = ReturnType<typeof userEvent.setup>
+
+async function selectSearchLocation(
+  user: User,
+  label: string,
+  query: string,
+  optionName: string,
+) {
+  await user.type(screen.getByLabelText(label), query)
+  await user.click(await screen.findByRole('option', { name: new RegExp(optionName, 'i') }))
+}
+
+async function selectFindTrip(user: User) {
+  await selectSearchLocation(
+    user,
+    'Pickup location',
+    'Indiranagar',
+    'Indiranagar',
+  )
+  await selectSearchLocation(
+    user,
+    'Destination location',
+    'Koramangala',
+    'Koramangala',
+  )
+  fireEvent.change(screen.getByLabelText('Departure date and time'), {
+    target: { value: '2030-01-01T10:00' },
+  })
+}
+
+describe('ride discovery and offering', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    window.history.pushState({}, '', '/')
+    authMocks.fetchCurrentUser.mockResolvedValue(testUser)
+    rideMocks.fetchRides.mockResolvedValue({ items: [ride], total: 1 })
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [], total: 0 })
+    rideMocks.createRide.mockResolvedValue(ride)
+    rideMocks.updateRide.mockResolvedValue(ride)
+    rideMocks.cancelRide.mockResolvedValue({ ...ride, status: 'cancelled' })
+    rideMocks.deleteRide.mockResolvedValue({ ...ride, status: 'cancelled' })
+    rideMocks.hideRide.mockResolvedValue({ ...ride, status: 'cancelled' })
+    rideMocks.fetchRideMatches.mockResolvedValue({
+      matches: [match],
+      total_matches: 1,
+      candidates_evaluated: 4,
+      search: matchSearch,
+    })
+    bookingMocks.fetchOutgoingRequests.mockResolvedValue([])
+    bookingMocks.fetchIncomingRequests.mockResolvedValue([])
+    bookingMocks.fetchMyBookings.mockResolvedValue([])
+    bookingMocks.createJoinRequest.mockResolvedValue({
+      id: 'request-1',
+      ride_id: ride.id,
+      status: 'pending',
+    })
+    geocodingMocks.searchLocations.mockImplementation(
+      async (query: string) => {
+        const normalized = query.toLowerCase()
+        if (normalized.includes('indira')) return [pickupSuggestion]
+        if (normalized.includes('korama')) return [destinationSuggestion]
+        return []
+      },
+    )
+    geocodingMocks.resolveMapLocation.mockImplementation(
+      async (latitude: number, _longitude: number) =>
+        latitude === 12.9716 ? mapPickup : mapDestination,
+    )
+    routingMocks.fetchRoadRoute.mockResolvedValue({
+      coordinates: [
+        [12.9719, 77.6412],
+        [12.955, 77.632],
+        [12.9352, 77.6245],
+      ],
+      distanceKm: 6.4,
+      durationMinutes: 18,
+    })
+    geocodingMocks.createMapFallbackLocation.mockImplementation(
+      (latitude: number, longitude: number) => ({
+        id: `map:${latitude},${longitude}`,
+        name: 'Pinned location',
+        label: 'Pinned location',
+        address: 'Address lookup unavailable for this point.',
+        area: null,
+        city: null,
+        state: null,
+        country: null,
+        latitude,
+        longitude,
+        source: 'map',
+        manuallyAdjusted: true,
+        addressLookupFailed: true,
+      }),
+    )
+  })
+
+  it('finds ranked matches with the matching contract', async () => {
+    const user = userEvent.setup()
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    expect(rideMocks.fetchRideMatches).not.toHaveBeenCalled()
+
+    await selectFindTrip(user)
+
+    expect(await screen.findByText(/by road/i)).toBeInTheDocument()
+    expect(screen.getByText(/estimated drive/i)).toBeInTheDocument()
+    expect(screen.getByText(/heading/i)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(routingMocks.fetchRoadRoute).toHaveBeenCalledWith(
+        { latitude: 12.9719, longitude: 77.6412 },
+        { latitude: 12.9352, longitude: 77.6245 },
+        expect.any(AbortSignal),
+      ),
+    )
+
+    await user.click(screen.getByRole('button', { name: /search rides/i }))
+
+    await waitFor(() =>
+      expect(rideMocks.fetchRideMatches).toHaveBeenCalledTimes(1),
+    )
+
+    expect(rideMocks.fetchRideMatches).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pickup_name: pickupSuggestion.label,
+        pickup_latitude: pickupSuggestion.latitude,
+        pickup_longitude: pickupSuggestion.longitude,
+        destination_name: destinationSuggestion.label,
+        destination_latitude: destinationSuggestion.latitude,
+        destination_longitude: destinationSuggestion.longitude,
+        desired_departure_time: new Date('2030-01-01T10:00').toISOString(),
+        time_flexibility_minutes: 30,
+        seats_required: 1,
+        women_only: true,
+      }),
+    )
+
+    expect(await screen.findByText('Meera Nair')).toBeInTheDocument()
+    expect(screen.getByText(/compatibility/i)).toBeInTheDocument()
+  })
+
+  it('shows a loading state while the match request is pending', async () => {
+    const user = userEvent.setup()
+    let resolveSearch: (value: RideMatchesResponse) => void = () => undefined
+    rideMocks.fetchRideMatches.mockImplementationOnce(
+      () =>
+        new Promise<RideMatchesResponse>((resolve) => {
+          resolveSearch = resolve
+        }),
+    )
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    await selectFindTrip(user)
+    await user.click(screen.getByRole('button', { name: /search rides/i }))
+    expect(
+      await screen.findByText(/finding compatible rides/i),
+    ).toBeInTheDocument()
+
+    resolveSearch({
+      matches: [match],
+      total_matches: 1,
+      candidates_evaluated: 1,
+      search: matchSearch,
+    })
+    expect(await screen.findByText('Meera Nair')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/finding compatible rides/i),
+    ).not.toBeInTheDocument()
+  })
+
+  it('clears previous results when the pickup changes after a search', async () => {
+    const user = userEvent.setup()
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    await selectFindTrip(user)
+    await user.click(screen.getByRole('button', { name: /search rides/i }))
+    expect(await screen.findByText('Meera Nair')).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('button', { name: /clear pickup location/i }),
+    )
+    expect(screen.queryByText('Meera Nair')).not.toBeInTheDocument()
+    expect(await screen.findByText(/set your trip/i)).toBeInTheDocument()
+  })
+
+  it('shows a useful empty state when no rides match', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchRideMatches.mockResolvedValueOnce({
+      matches: [],
+      total_matches: 0,
+      candidates_evaluated: 2,
+      search: matchSearch,
+    })
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    await selectFindTrip(user)
+    await user.click(screen.getByRole('button', { name: /search rides/i }))
+
+    expect(
+      await screen.findByText(/no matching rides found/i),
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByRole('link', { name: /offer a ride/i }).length,
+    ).toBeGreaterThan(0)
+  })
+
+  it('shows an actionable error and recovers on retry', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchRideMatches
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValueOnce({
+        matches: [match],
+        total_matches: 1,
+        candidates_evaluated: 1,
+        search: matchSearch,
+      })
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    await selectFindTrip(user)
+    await user.click(screen.getByRole('button', { name: /search rides/i }))
+
+    expect(
+      await screen.findByText(/we could not find matching rides/i),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /try again/i }))
+    expect(await screen.findByText('Meera Nair')).toBeInTheDocument()
+    expect(rideMocks.fetchRideMatches).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends a single match request for rapid search clicks', async () => {
+    const user = userEvent.setup()
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    await selectFindTrip(user)
+
+    const search = screen.getByRole('button', { name: /search rides/i })
+    search.click()
+    search.click()
+    expect(rideMocks.fetchRideMatches).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves flexibility, seats and women-only preference', async () => {
+    const user = userEvent.setup()
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    await selectFindTrip(user)
+
+    await user.selectOptions(screen.getByLabelText('Time flexibility'), '60')
+    await user.clear(screen.getByLabelText('Seats required'))
+    await user.type(screen.getByLabelText('Seats required'), '2')
+    await user.click(
+      screen.getByRole('checkbox', { name: /women-only rides only/i }),
+    )
+    await user.click(screen.getByRole('button', { name: /search rides/i }))
+
+    await waitFor(() =>
+      expect(rideMocks.fetchRideMatches).toHaveBeenCalledWith(
+        expect.objectContaining({
+          time_flexibility_minutes: 60,
+          seats_required: 2,
+          women_only: false,
+        }),
+      ),
+    )
+  })
+
+  it('keeps the trip preview usable when the road route fails', async () => {
+    routingMocks.fetchRoadRoute.mockRejectedValueOnce(
+      new Error('Road route is temporarily unavailable.'),
+    )
+    const user = userEvent.setup()
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    await selectFindTrip(user)
+
+    expect(
+      await screen.findByText(/road route unavailable/i),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Straight-line estimate')).toBeInTheDocument()
+  })
+
+  it('does not search after a selected location is cleared', async () => {
+    const user = userEvent.setup()
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    await selectFindTrip(user)
+
+    await user.click(
+      screen.getByRole('button', { name: /clear pickup location/i }),
+    )
+    await user.click(screen.getByRole('button', { name: /search rides/i }))
+
+    expect(rideMocks.fetchRideMatches).not.toHaveBeenCalled()
+    expect(
+      await screen.findByText('Choose a pickup location.'),
+    ).toBeInTheDocument()
+  })
+
+  it('updates a location from the map', async () => {
+    const user = userEvent.setup()
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    await user.click(
+      screen.getByRole('button', { name: /set pickup from map/i }),
+    )
+
+    await waitFor(() =>
+      expect(geocodingMocks.resolveMapLocation).toHaveBeenCalledWith(
+        12.9716,
+        77.5946,
+        expect.any(AbortSignal),
+      ),
+    )
+    expect(await screen.findByText('Map pickup')).toBeInTheDocument()
+  })
+
+  it('publishes a ride with selected locations and deletes it', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [ride], total: 1 })
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await screen.findByRole('heading', {
+      name: /publish a women-only ride/i,
+    })
+
+    await selectSearchLocation(
+      user,
+      'Pickup location',
+      'Indiranagar',
+      'Indiranagar',
+    )
+    await selectSearchLocation(
+      user,
+      'Destination location',
+      'Koramangala',
+      'Koramangala',
+    )
+    fireEvent.change(screen.getByLabelText('Departure'), {
+      target: { value: '2030-01-01T10:00' },
+    })
+    await user.clear(screen.getByLabelText('Available seats'))
+    await user.type(screen.getByLabelText('Available seats'), '2')
+    await user.clear(screen.getByLabelText('Price per seat (INR)'))
+    await user.type(screen.getByLabelText('Price per seat (INR)'), '250')
+    await user.selectOptions(screen.getByLabelText('Vehicle make'), 'Honda')
+    await user.selectOptions(screen.getByLabelText('Vehicle model'), 'City')
+    await user.click(screen.getByRole('button', { name: /publish ride/i }))
+
+    await waitFor(() =>
+      expect(rideMocks.createRide).toHaveBeenCalledWith(
+        expect.objectContaining({
+          origin_name: pickupSuggestion.label,
+          origin_latitude: pickupSuggestion.latitude,
+          origin_longitude: pickupSuggestion.longitude,
+          destination_name: destinationSuggestion.label,
+          destination_latitude: destinationSuggestion.latitude,
+          destination_longitude: destinationSuggestion.longitude,
+          available_seats: 2,
+          price_per_seat: 250,
+          women_only: true,
+          vehicle_model: 'Honda City',
+          vehicle_plate: null,
+        }),
+      ),
+    )
+    expect(
+      await screen.findByText(/ride is now listed/i),
+    ).toBeInTheDocument()
+
+    const deleteButtons = await screen.findAllByRole('button', {
+      name: /delete ride/i,
+    })
+    await user.click(deleteButtons[0])
+
+    let dialog = screen.getByRole('dialog', { name: /delete this ride/i })
+    expect(within(dialog).getByText(ride.origin_name)).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(ride.destination_name),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(formatDateTime(ride.departure_time)),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        /are you sure you want to remove this ride from active listings/i,
+      ),
+    ).toBeInTheDocument()
+    await user.click(
+      within(dialog).getByRole('button', { name: /keep ride/i }),
+    )
+    expect(rideMocks.deleteRide).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /delete ride:/i }),
+    ).toBeInTheDocument()
+
+    await user.click(deleteButtons[0])
+    dialog = screen.getByRole('dialog', { name: /delete this ride/i })
+    await user.click(
+      within(dialog).getByRole('button', { name: /^delete ride$/i }),
+    )
+
+    await waitFor(() =>
+      expect(rideMocks.deleteRide).toHaveBeenCalledWith('ride-1'),
+    )
+    expect(
+      await screen.findByText(/ride deleted from active listings/i),
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: /delete ride:/i }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('sends a single create request for rapid publish clicks', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [], total: 0 })
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await screen.findByRole('heading', {
+      name: /publish a women-only ride/i,
+    })
+    await selectSearchLocation(
+      user,
+      'Pickup location',
+      'Indiranagar',
+      'Indiranagar',
+    )
+    await selectSearchLocation(
+      user,
+      'Destination location',
+      'Koramangala',
+      'Koramangala',
+    )
+    fireEvent.change(screen.getByLabelText('Departure'), {
+      target: { value: '2030-01-01T10:00' },
+    })
+    await user.selectOptions(screen.getByLabelText('Vehicle make'), 'Honda')
+    await user.selectOptions(screen.getByLabelText('Vehicle model'), 'City')
+
+    const publish = screen.getByRole('button', { name: /publish ride/i })
+    publish.click()
+    publish.click()
+    expect(rideMocks.createRide).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows Delete Ride only on owned scheduled rides', async () => {
+    rideMocks.fetchMyRides.mockResolvedValue({
+      items: [ride, cancelledRide, completedRide],
+      total: 3,
+    })
+    window.history.pushState({}, '', '/rides/offer')
+    const { unmount } = render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: /your offered rides/i }),
+    ).toBeInTheDocument()
+
+    const deleteButtons = await screen.findAllByRole('button', {
+      name: /delete ride:/i,
+    })
+    expect(deleteButtons).toHaveLength(1)
+    expect(deleteButtons[0]).toHaveAccessibleName(
+      'Delete Ride: Indiranagar, Bengaluru to Koramangala, Bengaluru',
+    )
+    expect(screen.getAllByText('cancelled').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('completed').length).toBeGreaterThan(0)
+    expect(
+      screen.getByRole('button', { name: /remove from history:/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByRole('button', {
+        name: /delete ride:|remove from history:/i,
+      }),
+    ).toHaveLength(2)
+
+    unmount()
+    rideMocks.fetchMyRides.mockResolvedValue({
+      items: [{ ...ride, driver_id: 'another-user' }],
+      total: 1,
+    })
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: /your offered rides/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /delete ride:/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /remove from history:/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not remove the ride when deletion fails', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [ride], total: 1 })
+    rideMocks.deleteRide.mockRejectedValueOnce(new Error('Network down'))
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(
+      await screen.findByRole('button', { name: /delete ride:/i }),
+    )
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: /^delete ride$/i,
+      }),
+    )
+
+    expect(
+      await screen.findByText(/we could not delete this ride/i),
+    ).toBeInTheDocument()
+    expect(rideMocks.deleteRide).toHaveBeenCalledWith('ride-1')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /delete ride:/i }),
+    ).toBeInTheDocument()
+  })
+
+  it('prevents repeated deletion requests while the request is pending', async () => {
+    const user = userEvent.setup()
+    let resolveDelete: (value: Ride) => void = () => undefined
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [ride], total: 1 })
+    rideMocks.deleteRide.mockImplementationOnce(
+      () =>
+        new Promise<Ride>((resolve) => {
+          resolveDelete = resolve
+        }),
+    )
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(
+      await screen.findByRole('button', { name: /delete ride:/i }),
+    )
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', {
+      name: /^delete ride$/i,
+    })
+    await user.click(confirm)
+    expect(confirm).toBeDisabled()
+    await user.click(confirm)
+    expect(rideMocks.deleteRide).toHaveBeenCalledTimes(1)
+
+    resolveDelete({ ...ride, status: 'cancelled' })
+    expect(
+      await screen.findByText(/ride deleted from active listings/i),
+    ).toBeInTheDocument()
+  })
+
+  it('sends a single DELETE request for rapid confirmation clicks', async () => {
+    const user = userEvent.setup()
+    let resolveDelete: (value: Ride) => void = () => undefined
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [ride], total: 1 })
+    rideMocks.deleteRide.mockImplementationOnce(
+      () =>
+        new Promise<Ride>((resolve) => {
+          resolveDelete = resolve
+        }),
+    )
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(
+      await screen.findByRole('button', { name: /delete ride:/i }),
+    )
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', {
+      name: /^delete ride$/i,
+    })
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    expect(rideMocks.deleteRide).toHaveBeenCalledTimes(1)
+
+    resolveDelete({ ...ride, status: 'cancelled' })
+    expect(
+      await screen.findByText(/ride deleted from active listings/i),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('removes only the selected ride and notifies once per successful deletion', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchMyRides.mockResolvedValue({
+      items: [ride, secondScheduledRide],
+      total: 2,
+    })
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: /delete ride: indiranagar/i,
+      }),
+    )
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: /^delete ride$/i,
+      }),
+    )
+
+    expect(
+      await screen.findByText(/ride deleted from active listings/i),
+    ).toBeInTheDocument()
+    expect(rideMocks.deleteRide).toHaveBeenCalledTimes(1)
+    expect(rideMocks.deleteRide).toHaveBeenCalledWith('ride-1')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /delete ride: indiranagar/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /delete ride: whitefield/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByText(/ride deleted from active listings/i),
+    ).toHaveLength(1)
+
+    await user.click(
+      screen.getByRole('button', { name: /delete ride: whitefield/i }),
+    )
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: /^delete ride$/i,
+      }),
+    )
+
+    await waitFor(() =>
+      expect(rideMocks.deleteRide).toHaveBeenCalledWith('ride-4'),
+    )
+    expect(
+      screen.getAllByText(/ride deleted from active listings/i),
+    ).toHaveLength(2)
+    expect(
+      screen.queryByRole('button', { name: /delete ride:/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('allows a safe retry after a failed deletion', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [ride], total: 1 })
+    rideMocks.deleteRide
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValueOnce({ ...ride, status: 'cancelled' })
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(
+      await screen.findByRole('button', { name: /delete ride:/i }),
+    )
+    const confirm = () =>
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: /^delete ride$/i,
+      })
+
+    await user.click(confirm())
+    expect(
+      await screen.findByText(/we could not delete this ride/i),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /delete ride:/i }),
+    ).toBeInTheDocument()
+
+    await user.click(confirm())
+    expect(
+      await screen.findByText(/ride deleted from active listings/i),
+    ).toBeInTheDocument()
+    expect(rideMocks.deleteRide).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /delete ride:/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('opens the history dialog for a cancelled ride and keeps it without a request', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchMyRides.mockResolvedValue({
+      items: [cancelledRide],
+      total: 1,
+    })
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(
+      await screen.findByRole('button', { name: /remove from history:/i }),
+    )
+    const dialog = screen.getByRole('dialog', {
+      name: /remove this ride from history/i,
+    })
+    expect(
+      within(dialog).getByText(cancelledRide.origin_name),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(cancelledRide.destination_name),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(formatDateTime(cancelledRide.departure_time)),
+    ).toBeInTheDocument()
+
+    await user.click(
+      within(dialog).getByRole('button', { name: /keep ride/i }),
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(rideMocks.hideRide).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole('button', { name: /remove from history:/i }),
+    ).toBeInTheDocument()
+  })
+
+  it('sends one hide request for rapid clicks and removes only the selected card', async () => {
+    const user = userEvent.setup()
+    let resolveHide: (value: Ride) => void = () => undefined
+    rideMocks.fetchMyRides.mockResolvedValue({
+      items: [cancelledRide, ride],
+      total: 2,
+    })
+    rideMocks.hideRide.mockImplementationOnce(
+      () =>
+        new Promise<Ride>((resolve) => {
+          resolveHide = resolve
+        }),
+    )
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(
+      await screen.findByRole('button', { name: /remove from history:/i }),
+    )
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', {
+      name: /^remove from history$/i,
+    })
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    expect(rideMocks.hideRide).toHaveBeenCalledTimes(1)
+
+    resolveHide({ ...cancelledRide })
+    expect(
+      await screen.findByText(/ride removed from your history/i),
+    ).toBeInTheDocument()
+    expect(rideMocks.hideRide).toHaveBeenCalledWith('ride-2')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /remove from history:/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /delete ride:/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByText(/ride removed from your history/i),
+    ).toHaveLength(1)
+  })
+
+  it('preserves the cancelled ride when history removal fails', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchMyRides.mockResolvedValue({
+      items: [cancelledRide],
+      total: 1,
+    })
+    rideMocks.hideRide
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValueOnce({ ...cancelledRide })
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(
+      await screen.findByRole('button', { name: /remove from history:/i }),
+    )
+    const confirm = () =>
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: /^remove from history$/i,
+      })
+
+    await user.click(confirm())
+    expect(
+      await screen.findByText(/we could not remove this ride from your history/i),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /remove from history:/i }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    await user.click(confirm())
+    expect(
+      await screen.findByText(/ride removed from your history/i),
+    ).toBeInTheDocument()
+    expect(rideMocks.hideRide).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /remove from history:/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('pre-fills the offer form from a scheduled ride and saves changes', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [ride], total: 1 })
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /edit ride:/i }))
+
+    expect(
+      await screen.findByRole('heading', {
+        name: /edit your scheduled ride/i,
+      }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Pickup location')).toHaveValue(
+      ride.origin_name,
+    )
+    expect(screen.getByLabelText('Destination location')).toHaveValue(
+      ride.destination_name,
+    )
+    expect(screen.getByLabelText('Available seats')).toHaveValue(3)
+    expect(screen.getByLabelText('Price per seat (INR)')).toHaveValue(250)
+    expect(screen.getByLabelText('Vehicle make')).toHaveValue('Honda')
+    expect(screen.getByLabelText('Vehicle model')).toHaveValue('City')
+    expect(screen.getByLabelText('Vehicle plate')).toHaveValue('KA01AB1234')
+    expect(
+      screen.getByRole('checkbox', { name: /women-only ride/i }),
+    ).toBeChecked()
+    expect(screen.getByLabelText('Departure')).not.toHaveValue('')
+    expect(rideMocks.updateRide).not.toHaveBeenCalled()
+
+    await user.clear(screen.getByLabelText('Price per seat (INR)'))
+    await user.type(screen.getByLabelText('Price per seat (INR)'), '300')
+    await user.click(screen.getByRole('button', { name: /^save changes$/i }))
+
+    await waitFor(() =>
+      expect(rideMocks.updateRide).toHaveBeenCalledWith(
+        'ride-1',
+        expect.objectContaining({
+          origin_name: ride.origin_name,
+          origin_latitude: 12.9719,
+          origin_longitude: 77.6412,
+          destination_name: ride.destination_name,
+          destination_latitude: 12.9352,
+          destination_longitude: 77.6245,
+          available_seats: 3,
+          price_per_seat: 300,
+          vehicle_model: 'Honda City',
+          vehicle_plate: 'KA01AB1234',
+          women_only: true,
+        }),
+      ),
+    )
+    expect(
+      await screen.findByText(/your ride was updated/i),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', {
+        name: /publish a women-only ride/i,
+      }),
+    ).toBeInTheDocument()
+    expect(rideMocks.createRide).not.toHaveBeenCalled()
+    expect(rideMocks.fetchMyRides.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('discards edits without sending a request', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [ride], total: 1 })
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /edit ride:/i }))
+    await screen.findByRole('heading', { name: /edit your scheduled ride/i })
+
+    await user.clear(screen.getByLabelText('Available seats'))
+    await user.type(screen.getByLabelText('Available seats'), '6')
+    await user.click(screen.getByRole('button', { name: /discard changes/i }))
+
+    expect(
+      await screen.findByRole('heading', {
+        name: /publish a women-only ride/i,
+      }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Available seats')).toHaveValue(3)
+    expect(screen.getByLabelText('Price per seat (INR)')).toHaveValue(0)
+    expect(screen.getByLabelText('Pickup location')).toHaveValue('')
+    expect(
+      screen.getByRole('button', { name: /publish ride/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /^save changes$/i }),
+    ).not.toBeInTheDocument()
+    expect(rideMocks.updateRide).not.toHaveBeenCalled()
+  })
+
+  it('keeps edit mode when saving changes fails', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [ride], total: 1 })
+    rideMocks.updateRide.mockRejectedValueOnce(new Error('Network down'))
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /edit ride:/i }))
+    await screen.findByRole('heading', { name: /edit your scheduled ride/i })
+
+    await user.click(screen.getByRole('button', { name: /^save changes$/i }))
+
+    expect(
+      await screen.findByText(/we could not save your changes/i),
+    ).toBeInTheDocument()
+    expect(rideMocks.updateRide).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getByRole('heading', { name: /edit your scheduled ride/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /^save changes$/i }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^save changes$/i }))
+    await waitFor(() =>
+      expect(rideMocks.updateRide).toHaveBeenCalledTimes(2),
+    )
+    expect(
+      await screen.findByText(/your ride was updated/i),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(/we could not save your changes/i),
+    ).not.toBeInTheDocument()
+  })
+
+  it('publishes an open ride when the user is not women-only eligible', async () => {
+    const user = userEvent.setup()
+    authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [], total: 0 })
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await screen.findByRole('heading', {
+      name: /publish a women-only ride/i,
+    })
+
+    const womenOnly = screen.getByRole('checkbox', {
+      name: /women-only ride/i,
+    })
+    expect(womenOnly).toBeDisabled()
+    expect(womenOnly).not.toBeChecked()
+    expect(
+      screen.getByText(/published as an open ride/i),
+    ).toBeInTheDocument()
+
+    await selectSearchLocation(
+      user,
+      'Pickup location',
+      'Indiranagar',
+      'Indiranagar',
+    )
+    await selectSearchLocation(
+      user,
+      'Destination location',
+      'Koramangala',
+      'Koramangala',
+    )
+    fireEvent.change(screen.getByLabelText('Departure'), {
+      target: { value: '2030-01-01T10:00' },
+    })
+    await user.selectOptions(screen.getByLabelText('Vehicle make'), 'Honda')
+    await user.selectOptions(screen.getByLabelText('Vehicle model'), 'City')
+    await user.click(screen.getByRole('button', { name: /publish ride/i }))
+
+    await waitFor(() =>
+      expect(rideMocks.createRide).toHaveBeenCalledWith(
+        expect.objectContaining({ women_only: false }),
+      ),
+    )
+  })
+
+  it('searches open rides when the user is not women-only eligible', async () => {
+    const user = userEvent.setup()
+    authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+
+    const womenOnly = screen.getByRole('checkbox', {
+      name: /women-only rides only/i,
+    })
+    expect(womenOnly).toBeDisabled()
+    expect(womenOnly).not.toBeChecked()
+    expect(screen.getByText(/open rides are searched instead/i)).toBeInTheDocument()
+
+    await selectFindTrip(user)
+    await user.click(screen.getByRole('button', { name: /search rides/i }))
+
+    await waitFor(() =>
+      expect(rideMocks.fetchRideMatches).toHaveBeenCalledWith(
+        expect.objectContaining({ women_only: false }),
+      ),
+    )
+  })
+})

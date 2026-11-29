@@ -1,0 +1,40 @@
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import DateTime, ForeignKey, Numeric, String, Text, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database.base import Base, UUIDPrimaryKeyMixin
+from app.models.enums import EmergencyAlertStatus, str_enum
+
+
+class EmergencyAlert(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "emergency_alerts"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ride_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("rides.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[EmergencyAlertStatus] = mapped_column(
+        str_enum(EmergencyAlertStatus, "emergency_alert_status"),
+        nullable=False,
+        default=EmergencyAlertStatus.ACTIVE,
+    )
+    triggered_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        index=True,
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    user: Mapped["User"] = relationship(back_populates="emergency_alerts")
+    ride: Mapped["Ride | None"] = relationship(back_populates="emergency_alerts")

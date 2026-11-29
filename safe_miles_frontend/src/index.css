@@ -1,0 +1,28 @@
+@import "./styles/variables.css";
+@import "./styles/themes.css";
+@import "tailwindcss";
+@import "./styles/global.css";
+@import "./styles/components.css";
+@import "./styles/utilities.css";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --font-display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+
+  --color-brand-50: #fff5fa;
+  --color-brand-100: #fce7f1;
+  --color-brand-200: #f8cfe3;
+  --color-brand-300: #f0a2c4;
+  --color-brand-400: #e98bb5;
+  --color-brand-500: #d96f9f;
+  --color-brand-600: #c9578a;
+  --color-brand-700: #b34473;
+  --color-brand-800: #943560;
+  --color-brand-900: #7c2c50;
+
+  --color-ink-900: #28243a;
+  --color-ink-700: #4a4560;
+  --color-ink-500: #777387;
+}

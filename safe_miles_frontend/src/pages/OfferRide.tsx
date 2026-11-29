@@ -1,0 +1,970 @@
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+
+import { Alert } from '../components/Alert'
+import {
+  ArrowRightIcon,
+  CalendarIcon,
+  PlusCircleIcon,
+  ShieldIcon,
+} from '../components/Icons'
+import { LocationAutocomplete } from '../components/LocationAutocomplete'
+import { LocationMapPicker } from '../components/LocationMapPicker'
+import { RideCard } from '../components/RideCard'
+import { TripSummary } from '../components/TripSummary'
+import { useAuth } from '../hooks/useAuth'
+import { useMapLocationPicker } from '../hooks/useMapLocationPicker'
+import type { MapSelectionTarget } from '../hooks/useMapLocationPicker'
+import { useRoutePreview } from '../hooks/useRoutePreview'
+import { useToast } from '../hooks/useToast'
+import { getApiErrorMessage } from '../services/api'
+import {
+  createRide,
+  deleteRide,
+  fetchMyRides,
+  hideRide,
+  updateRide,
+} from '../services/rides'
+import type { CreateRidePayload, Ride, SelectedLocation } from '../types'
+import { formatDateTime } from '../utils/format'
+import { isValidCoordinate } from '../utils/geo'
+import { toRideLocationName } from '../utils/location'
+import { isWomenOnlyEligible } from '../utils/womenOnly'
+import {
+  VEHICLE_MAKE_OPTIONS,
+  formatVehicleModel,
+  getVehicleModels,
+  isValidVehicleSelection,
+} from '../utils/vehicles'
+
+interface OfferFormValues {
+  pickup: SelectedLocation | null
+  destination: SelectedLocation | null
+  departureTime: string
+  availableSeats: string
+  pricePerSeat: string
+  vehicleMake: string
+  vehicleModel: string
+  vehiclePlate: string
+  womenOnly: boolean
+}
+
+type OfferFormErrors = Partial<Record<keyof OfferFormValues, string>>
+
+function canDeleteRide(ride: Ride, userId: string): boolean {
+  return ride.driver_id === userId && ride.status === 'scheduled'
+}
+
+function padTimePart(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+function toDateTimeLocalValue(isoTimestamp: string): string {
+  const date = new Date(isoTimestamp)
+  if (Number.isNaN(date.getTime())) return ''
+
+  return (
+    `${date.getFullYear()}-${padTimePart(date.getMonth() + 1)}-` +
+    `${padTimePart(date.getDate())}T` +
+    `${padTimePart(date.getHours())}:${padTimePart(date.getMinutes())}`
+  )
+}
+
+function splitVehicleModel(vehicleModel: string | null): {
+  make: string
+  model: string
+} {
+  if (!vehicleModel) return { make: '', model: '' }
+
+  const makesByLength = [...VEHICLE_MAKE_OPTIONS].sort(
+    (a, b) => b.length - a.length,
+  )
+  for (const make of makesByLength) {
+    if (!vehicleModel.startsWith(`${make} `)) continue
+    const model = vehicleModel.slice(make.length + 1)
+    if (getVehicleModels(make).includes(model)) {
+      return { make, model }
+    }
+  }
+
+  const [firstWord = '', ...rest] = vehicleModel.split(' ')
+  return { make: firstWord, model: rest.join(' ') }
+}
+
+function rideToLocation(
+  id: string,
+  name: string,
+  latitude: string,
+  longitude: string,
+): SelectedLocation {
+  return {
+    id,
+    name,
+    label: name,
+    address: name,
+    area: null,
+    city: null,
+    state: null,
+    country: null,
+    latitude: Number(latitude),
+    longitude: Number(longitude),
+    source: 'search',
+    manuallyAdjusted: false,
+  }
+}
+
+function rideToFormValues(ride: Ride): OfferFormValues {
+  const { make, model } = splitVehicleModel(ride.vehicle_model)
+
+  return {
+    pickup: rideToLocation(
+      `${ride.id}:origin`,
+      ride.origin_name,
+      ride.origin_latitude,
+      ride.origin_longitude,
+    ),
+    destination: rideToLocation(
+      `${ride.id}:destination`,
+      ride.destination_name,
+      ride.destination_latitude,
+      ride.destination_longitude,
+    ),
+    departureTime: toDateTimeLocalValue(ride.departure_time),
+    availableSeats: String(ride.available_seats),
+    pricePerSeat: String(ride.price_per_seat),
+    vehicleMake: make,
+    vehicleModel: model,
+    vehiclePlate: ride.vehicle_plate ?? '',
+    womenOnly: ride.women_only,
+  }
+}
+
+function sortOwnerRides(items: Ride[]): Ride[] {
+  return [...items].sort((a, b) => {
+    const aActive = a.status === 'scheduled'
+    const bActive = b.status === 'scheduled'
+
+    if (aActive !== bActive) {
+      return aActive ? -1 : 1
+    }
+
+    return (
+      new Date(b.departure_time).getTime() -
+      new Date(a.departure_time).getTime()
+    )
+  })
+}
+
+const initialValues: OfferFormValues = {
+  pickup: null,
+  destination: null,
+  departureTime: '',
+  availableSeats: '3',
+  pricePerSeat: '0',
+  vehicleMake: '',
+  vehicleModel: '',
+  vehiclePlate: '',
+  womenOnly: true,
+}
+
+export default function OfferRide() {
+  const { user } = useAuth()
+  const { notify } = useToast()
+  const womenOnlyEligible = isWomenOnlyEligible(user)
+
+  const [values, setValues] = useState<OfferFormValues>(initialValues)
+  const [errors, setErrors] = useState<OfferFormErrors>({})
+  const [serverError, setServerError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const publishInFlight = useRef(false)
+  const [rides, setRides] = useState<Ride[]>([])
+  const [isLoadingRides, setIsLoadingRides] = useState(true)
+  const [ridesError, setRidesError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  const [deleteTarget, setDeleteTarget] = useState<Ride | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const deleteInFlight = useRef(false)
+  const [hideTarget, setHideTarget] = useState<Ride | null>(null)
+  const [isHiding, setIsHiding] = useState(false)
+  const hideInFlight = useRef(false)
+  const [formResetKey, setFormResetKey] = useState(0)
+  const [editingRideId, setEditingRideId] = useState<string | null>(null)
+  const formSectionRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function load() {
+      try {
+        const data = await fetchMyRides()
+        if (!cancelled) {
+          setRides(sortOwnerRides(data.items))
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setRidesError(
+            getApiErrorMessage(
+              error,
+              'We could not load your offered rides.',
+            ),
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingRides(false)
+        }
+      }
+    }
+
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [reloadKey])
+
+  function setField<K extends keyof OfferFormValues>(
+    field: K,
+    value: OfferFormValues[K],
+  ) {
+    setValues((current) => ({ ...current, [field]: value }))
+    setErrors((current) => {
+      if (!current[field]) return current
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
+    setServerError('')
+  }
+
+  function handleMakeChange(make: string) {
+    setValues((current) => ({
+      ...current,
+      vehicleMake: make,
+      vehicleModel: '',
+    }))
+    setErrors((current) => {
+      const next = { ...current }
+      delete next.vehicleMake
+      delete next.vehicleModel
+      return next
+    })
+    setServerError('')
+  }
+
+  const {
+    activeTarget,
+    setActiveTarget,
+    isResolving,
+    selectOnMap,
+    cancelMapSelection,
+  } = useMapLocationPicker((target, location) => {
+    setField(target, location)
+  })
+
+  function handleMapSelect(
+    target: MapSelectionTarget,
+    latitude: number,
+    longitude: number,
+  ) {
+    void selectOnMap(target, latitude, longitude)
+  }
+
+  const {
+    route,
+    isLoading: isRouteLoading,
+    error: routeError,
+  } = useRoutePreview(values.pickup, values.destination)
+
+  if (!user) {
+    return null
+  }
+
+  function validate(): {
+    payload?: CreateRidePayload
+    errors: OfferFormErrors
+  } {
+    const nextErrors: OfferFormErrors = {}
+
+    if (!values.pickup) {
+      nextErrors.pickup = 'Choose a pickup location.'
+    } else if (!isValidCoordinate(values.pickup)) {
+      nextErrors.pickup = 'Choose a valid pickup location.'
+    }
+
+    if (!values.destination) {
+      nextErrors.destination = 'Choose a destination location.'
+    } else if (!isValidCoordinate(values.destination)) {
+      nextErrors.destination = 'Choose a valid destination location.'
+    } else if (
+      values.pickup &&
+      values.pickup.latitude === values.destination.latitude &&
+      values.pickup.longitude === values.destination.longitude
+    ) {
+      nextErrors.destination =
+        'Pickup and destination must be different locations.'
+    }
+
+    if (!values.departureTime) {
+      nextErrors.departureTime = 'Choose a departure date and time.'
+    } else {
+      const departure = new Date(values.departureTime)
+      if (Number.isNaN(departure.getTime())) {
+        nextErrors.departureTime = 'Enter a valid departure date and time.'
+      } else if (departure.getTime() <= Date.now()) {
+        nextErrors.departureTime = 'Departure must be in the future.'
+      }
+    }
+
+    const seats = Number(values.availableSeats)
+    if (!Number.isInteger(seats) || seats < 1 || seats > 8) {
+      nextErrors.availableSeats = 'Choose between 1 and 8 seats.'
+    }
+
+    const price = Number(values.pricePerSeat)
+    if (Number.isNaN(price) || price < 0) {
+      nextErrors.pricePerSeat = 'Enter a valid price of 0 or more.'
+    }
+
+    if (!values.vehicleMake) {
+      nextErrors.vehicleMake = 'Select a vehicle make.'
+    }
+    if (!values.vehicleModel) {
+      nextErrors.vehicleModel = 'Select a vehicle model.'
+    } else if (
+      !isValidVehicleSelection(values.vehicleMake, values.vehicleModel)
+    ) {
+      nextErrors.vehicleModel = 'Choose a model for the selected make.'
+    }
+
+    if (
+      Object.keys(nextErrors).length > 0 ||
+      !values.pickup ||
+      !values.destination
+    ) {
+      return { errors: nextErrors }
+    }
+
+    return {
+      errors: nextErrors,
+      payload: {
+        origin_name: toRideLocationName(values.pickup),
+        origin_latitude: values.pickup.latitude,
+        origin_longitude: values.pickup.longitude,
+        destination_name: toRideLocationName(values.destination),
+        destination_latitude: values.destination.latitude,
+        destination_longitude: values.destination.longitude,
+        departure_time: new Date(values.departureTime).toISOString(),
+        available_seats: seats,
+        price_per_seat: price,
+        vehicle_model: formatVehicleModel(
+          values.vehicleMake,
+          values.vehicleModel,
+        ),
+        vehicle_plate: values.vehiclePlate.trim() || null,
+        women_only: womenOnlyEligible && values.womenOnly,
+      },
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (isSubmitting || publishInFlight.current) return
+
+    const result = validate()
+    if (!result.payload) {
+      setErrors(result.errors)
+      return
+    }
+
+    publishInFlight.current = true
+    setIsSubmitting(true)
+    setServerError('')
+    try {
+      if (editingRideId) {
+        await updateRide(editingRideId, result.payload)
+        notify('Your ride was updated.', 'success')
+        setEditingRideId(null)
+        cancelMapSelection()
+        setValues(initialValues)
+        setErrors({})
+        setFormResetKey((current) => current + 1)
+      } else {
+        await createRide(result.payload)
+        notify(
+          `Your ${result.payload.vehicle_model} ride is now listed.`,
+          'success',
+        )
+        cancelMapSelection()
+        setValues(initialValues)
+        setErrors({})
+        setFormResetKey((current) => current + 1)
+      }
+      setIsLoadingRides(true)
+      setReloadKey((current) => current + 1)
+    } catch (error) {
+      setServerError(
+        getApiErrorMessage(
+          error,
+          editingRideId
+            ? 'We could not save your changes. Please try again.'
+            : 'We could not publish your ride. Please try again.',
+        ),
+      )
+    } finally {
+      publishInFlight.current = false
+      setIsSubmitting(false)
+    }
+  }
+
+  function startEdit(ride: Ride) {
+    if (publishInFlight.current) return
+    setEditingRideId(ride.id)
+    setValues(rideToFormValues(ride))
+    setErrors({})
+    setServerError('')
+    cancelMapSelection()
+    setFormResetKey((current) => current + 1)
+    formSectionRef.current?.scrollIntoView?.({
+      behavior: 'smooth',
+      block: 'start',
+    })
+  }
+
+  function cancelEdit() {
+    if (publishInFlight.current) return
+    setEditingRideId(null)
+    setValues(initialValues)
+    setErrors({})
+    setServerError('')
+    cancelMapSelection()
+    setFormResetKey((current) => current + 1)
+  }
+
+  async function handleDelete() {
+    if (!deleteTarget || deleteInFlight.current) return
+    const rideId = deleteTarget.id
+    deleteInFlight.current = true
+    setIsDeleting(true)
+    try {
+      await deleteRide(rideId)
+      setRides((current) => current.filter((ride) => ride.id !== rideId))
+      notify('Ride deleted from active listings.', 'success')
+      setDeleteTarget(null)
+    } catch (error) {
+      notify(
+        getApiErrorMessage(error, 'We could not delete this ride.'),
+        'error',
+      )
+    } finally {
+      deleteInFlight.current = false
+      setIsDeleting(false)
+    }
+  }
+
+  async function handleHide() {
+    if (!hideTarget || hideInFlight.current) return
+    const rideId = hideTarget.id
+    hideInFlight.current = true
+    setIsHiding(true)
+    try {
+      await hideRide(rideId)
+      setRides((current) => current.filter((ride) => ride.id !== rideId))
+      notify('Ride removed from your history.', 'success')
+      setHideTarget(null)
+    } catch (error) {
+      notify(
+        getApiErrorMessage(
+          error,
+          'We could not remove this ride from your history.',
+        ),
+        'error',
+      )
+    } finally {
+      hideInFlight.current = false
+      setIsHiding(false)
+    }
+  }
+
+  return (
+    <div>
+      <div className="page-header page-header-row">
+        <div>
+          <span className="page-eyebrow">
+            <PlusCircleIcon width={14} height={14} />
+            Offer a Ride
+          </span>
+          <h1 className="page-title">
+            {editingRideId
+              ? 'Edit your scheduled ride'
+              : 'Publish a women-only ride'}
+          </h1>
+          <p className="page-description">
+            Share your route, departure time and available seats. Every listing
+            is tied to your account.
+          </p>
+        </div>
+        <Link to="/rides" className="btn btn-primary">
+          Find a ride
+          <ArrowRightIcon width={16} height={16} />
+        </Link>
+      </div>
+
+      <div className="ride-page-grid u-mt-6">
+        <section className="card" ref={formSectionRef}>
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">Ride details</h2>
+              <p className="card-description">
+                {editingRideId
+                  ? 'Update any detail below. Saving keeps the same ride, driver and history.'
+                  : 'Search for places or pin them on the map. Location names and coordinates are saved together.'}
+              </p>
+            </div>
+            <ShieldIcon width={20} height={20} />
+          </div>
+
+          <form onSubmit={handleSubmit} noValidate className="form-stack u-mt-5">
+            {serverError ? <Alert variant="error">{serverError}</Alert> : null}
+
+            <div className="coordinate-grid">
+              <LocationAutocomplete
+                key={`pickup-${formResetKey}`}
+                id="origin-location"
+                label="Pickup location"
+                value={values.pickup}
+                onChange={(location) => {
+                  if (!location) cancelMapSelection('pickup')
+                  setField('pickup', location)
+                }}
+                placeholder="Indiranagar, Bengaluru"
+                hint="Search for an area, landmark or address, or pin it on the map."
+                error={errors.pickup}
+                disabled={isSubmitting}
+              />
+              <LocationAutocomplete
+                key={`destination-${formResetKey}`}
+                id="destination-location"
+                label="Destination location"
+                value={values.destination}
+                onChange={(location) => {
+                  if (!location) cancelMapSelection('destination')
+                  setField('destination', location)
+                }}
+                placeholder="Koramangala, Bengaluru"
+                hint="Search for an area, landmark or address, or pin it on the map."
+                error={errors.destination}
+                disabled={isSubmitting}
+              />
+            </div>
+
+            <LocationMapPicker
+              pickup={values.pickup}
+              destination={values.destination}
+              activeTarget={activeTarget}
+              onActiveTargetChange={setActiveTarget}
+              onSelect={handleMapSelect}
+              isResolving={isResolving}
+              route={route}
+              isRouteLoading={isRouteLoading}
+              routeError={routeError}
+              disabled={isSubmitting}
+            />
+
+            <TripSummary
+              pickup={values.pickup}
+              destination={values.destination}
+              route={route}
+              isRouteLoading={isRouteLoading}
+              routeError={routeError}
+            />
+
+            <div className="coordinate-grid">
+              <div className="field">
+                <label className="field-label" htmlFor="departure-time">
+                  Departure
+                </label>
+                <input
+                  id="departure-time"
+                  type="datetime-local"
+                  className={`field-input${errors.departureTime ? ' has-error' : ''}`.trim()}
+                  value={values.departureTime}
+                  onChange={(event) =>
+                    setField('departureTime', event.target.value)
+                  }
+                  disabled={isSubmitting}
+                />
+                {errors.departureTime ? (
+                  <p className="field-error">{errors.departureTime}</p>
+                ) : null}
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="available-seats">
+                  Available seats
+                </label>
+                <input
+                  id="available-seats"
+                  type="number"
+                  min={1}
+                  max={8}
+                  className={`field-input${errors.availableSeats ? ' has-error' : ''}`.trim()}
+                  value={values.availableSeats}
+                  onChange={(event) =>
+                    setField('availableSeats', event.target.value)
+                  }
+                  disabled={isSubmitting}
+                />
+                {errors.availableSeats ? (
+                  <p className="field-error">{errors.availableSeats}</p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="coordinate-grid">
+              <div className="field">
+                <label className="field-label" htmlFor="price-per-seat">
+                  Price per seat (INR)
+                </label>
+                <input
+                  id="price-per-seat"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  className={`field-input${errors.pricePerSeat ? ' has-error' : ''}`.trim()}
+                  value={values.pricePerSeat}
+                  onChange={(event) =>
+                    setField('pricePerSeat', event.target.value)
+                  }
+                  disabled={isSubmitting}
+                />
+                {errors.pricePerSeat ? (
+                  <p className="field-error">{errors.pricePerSeat}</p>
+                ) : null}
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="vehicle-make">
+                  Vehicle make
+                </label>
+                <select
+                  id="vehicle-make"
+                  className={`field-input${errors.vehicleMake ? ' has-error' : ''}`.trim()}
+                  value={values.vehicleMake}
+                  onChange={(event) => handleMakeChange(event.target.value)}
+                  disabled={isSubmitting}
+                >
+                  <option value="">Select make</option>
+                  {VEHICLE_MAKE_OPTIONS.map((make) => (
+                    <option key={make} value={make}>
+                      {make}
+                    </option>
+                  ))}
+                </select>
+                {errors.vehicleMake ? (
+                  <p className="field-error">{errors.vehicleMake}</p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="coordinate-grid">
+              <div className="field">
+                <label className="field-label" htmlFor="vehicle-model">
+                  Vehicle model
+                </label>
+                <select
+                  id="vehicle-model"
+                  className={`field-input${errors.vehicleModel ? ' has-error' : ''}`.trim()}
+                  value={values.vehicleModel}
+                  onChange={(event) =>
+                    setField('vehicleModel', event.target.value)
+                  }
+                  disabled={isSubmitting || !values.vehicleMake}
+                >
+                  <option value="">Select model</option>
+                  {getVehicleModels(values.vehicleMake).map((model) => (
+                    <option key={model} value={model}>
+                      {model}
+                    </option>
+                  ))}
+                </select>
+                {errors.vehicleModel ? (
+                  <p className="field-error">{errors.vehicleModel}</p>
+                ) : null}
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="vehicle-plate">
+                  Vehicle plate
+                </label>
+                <input
+                  id="vehicle-plate"
+                  className="field-input"
+                  value={values.vehiclePlate}
+                  onChange={(event) =>
+                    setField('vehiclePlate', event.target.value)
+                  }
+                  placeholder="KA01AB1234"
+                  disabled={isSubmitting}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  className="checkbox-input"
+                  checked={womenOnlyEligible && values.womenOnly}
+                  onChange={(event) =>
+                    setField('womenOnly', event.target.checked)
+                  }
+                  disabled={isSubmitting || !womenOnlyEligible}
+                />
+                <span>Women-only ride</span>
+              </label>
+              {!womenOnlyEligible ? (
+                <p className="field-hint u-mt-2">
+                  Add “woman” to the gender field in{' '}
+                  <Link to="/profile">your profile</Link> to offer women-only
+                  rides. Your ride will be published as an open ride.
+                </p>
+              ) : null}
+            </div>
+
+            <div className="profile-actions">
+              <p className="profile-actions-note">
+                {editingRideId
+                  ? 'Discarding changes restores the original ride and clears the form.'
+                  : 'You can remove a scheduled ride from active listings at any time.'}
+              </p>
+              {editingRideId ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={cancelEdit}
+                  disabled={isSubmitting}
+                >
+                  Discard changes
+                </button>
+              ) : null}
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? (
+                  <>
+                    <span className="spinner" aria-hidden="true" />
+                    {editingRideId ? 'Saving…' : 'Publishing…'}
+                  </>
+                ) : editingRideId ? (
+                  'Save changes'
+                ) : (
+                  <>
+                    <PlusCircleIcon width={16} height={16} />
+                    Publish ride
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">Your offered rides</h2>
+              <p className="card-description">
+                Upcoming and past rides published from this account.
+              </p>
+            </div>
+            <PlusCircleIcon width={20} height={20} />
+          </div>
+
+          {ridesError ? (
+            <div className="u-mt-4">
+              <Alert variant="error">{ridesError}</Alert>
+            </div>
+          ) : null}
+
+          {isLoadingRides ? (
+            <div className="loading-row u-mt-4">
+              <span className="spinner" aria-hidden="true" />
+              Loading your rides…
+            </div>
+          ) : rides.length === 0 ? (
+            <p className="field-hint u-mt-4">
+              You have not published a ride yet.
+            </p>
+          ) : (
+            <div className="ride-list u-mt-4">
+              {rides.map((ride) => {
+                const isOwner = ride.driver_id === user.id
+                const showDelete = canDeleteRide(ride, user.id)
+                const showHide =
+                  isOwner && ride.status === 'cancelled'
+
+                return (
+                  <RideCard
+                    key={ride.id}
+                    ride={ride}
+                    footer={
+                      showDelete ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm btn-block"
+                            aria-label={`Edit Ride: ${ride.origin_name} to ${ride.destination_name}`}
+                            onClick={() => startEdit(ride)}
+                            disabled={editingRideId === ride.id}
+                          >
+                            {editingRideId === ride.id
+                              ? 'Editing…'
+                              : 'Edit Ride'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm btn-block"
+                            aria-label={`Delete Ride: ${ride.origin_name} to ${ride.destination_name}`}
+                            onClick={() => {
+                              setHideTarget(null)
+                              setDeleteTarget(ride)
+                            }}
+                          >
+                            Delete Ride
+                          </button>
+                        </>
+                      ) : showHide ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm btn-block"
+                          aria-label={`Remove from History: ${ride.origin_name} to ${ride.destination_name}`}
+                          onClick={() => {
+                            setDeleteTarget(null)
+                            setHideTarget(ride)
+                          }}
+                        >
+                          Remove from History
+                        </button>
+                      ) : null
+                    }
+                  />
+                )
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {deleteTarget ? (
+        <div
+          className="modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-ride-title"
+          aria-describedby="delete-ride-description"
+        >
+          <div className="modal-panel">
+            <h2 className="modal-title" id="delete-ride-title">
+              Delete this ride?
+            </h2>
+            <div className="modal-ride-summary">
+              <p className="ride-route">
+                <span>{deleteTarget.origin_name}</span>
+                <ArrowRightIcon width={16} height={16} />
+                <span>{deleteTarget.destination_name}</span>
+              </p>
+              <p className="ride-meta">
+                <CalendarIcon width={14} height={14} />
+                {formatDateTime(deleteTarget.departure_time)}
+              </p>
+            </div>
+            <p className="modal-body" id="delete-ride-description">
+              Are you sure you want to remove this ride from active listings?
+              This action cannot be undone from your active rides.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setDeleteTarget(null)}
+                disabled={isDeleting}
+              >
+                Keep Ride
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => void handleDelete()}
+                disabled={isDeleting}
+              >
+                {isDeleting ? (
+                  <>
+                    <span className="spinner" aria-hidden="true" />
+                    Deleting…
+                  </>
+                ) : (
+                  'Delete Ride'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {hideTarget ? (
+        <div
+          className="modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="hide-ride-title"
+          aria-describedby="hide-ride-description"
+        >
+          <div className="modal-panel">
+            <h2 className="modal-title" id="hide-ride-title">
+              Remove this ride from history?
+            </h2>
+            <div className="modal-ride-summary">
+              <p className="ride-route">
+                <span>{hideTarget.origin_name}</span>
+                <ArrowRightIcon width={16} height={16} />
+                <span>{hideTarget.destination_name}</span>
+              </p>
+              <p className="ride-meta">
+                <CalendarIcon width={14} height={14} />
+                {formatDateTime(hideTarget.departure_time)}
+              </p>
+            </div>
+            <p className="modal-body" id="hide-ride-description">
+              This cancelled ride will be removed from your personal ride
+              history. The ride record and all trip history are preserved.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setHideTarget(null)}
+                disabled={isHiding}
+              >
+                Keep Ride
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => void handleHide()}
+                disabled={isHiding}
+              >
+                {isHiding ? (
+                  <>
+                    <span className="spinner" aria-hidden="true" />
+                    Removing…
+                  </>
+                ) : (
+                  'Remove from History'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}

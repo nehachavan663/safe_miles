@@ -1,0 +1,312 @@
+export interface ApiInfo {
+  name: string
+  version: string
+  status: string
+  docs: string
+  health: string
+  api?: string
+}
+
+export interface HealthStatus {
+  status: string
+  database?: string
+}
+
+export interface NavItem {
+  label: string
+  to: string
+  end?: boolean
+}
+
+export type UserRole = 'passenger' | 'driver' | 'admin'
+
+export interface User {
+  id: string
+  full_name: string
+  username: string
+  email: string
+  phone?: string | null
+  gender?: string | null
+  date_of_birth?: string | null
+  role: UserRole
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface RegisterPayload {
+  full_name: string
+  username: string
+  email: string
+  password: string
+  confirm_password: string
+  accept_terms: boolean
+}
+
+export interface LoginPayload {
+  email: string
+  password: string
+}
+
+export interface UpdateProfilePayload {
+  full_name?: string
+  username?: string
+  phone?: string | null
+  gender?: string | null
+  date_of_birth?: string | null
+}
+
+export interface CsrfResponse {
+  csrf_token: string
+}
+
+export interface MessageResponse {
+  message: string
+}
+
+export interface RideDriver {
+  id: string
+  full_name: string
+  username: string
+}
+
+export interface Ride {
+  id: string
+  driver_id: string
+  origin_name: string
+  origin_latitude: string
+  origin_longitude: string
+  destination_name: string
+  destination_latitude: string
+  destination_longitude: string
+  departure_time: string
+  available_seats: number
+  price_per_seat: string
+  vehicle_model: string | null
+  vehicle_plate: string | null
+  women_only: boolean
+  status: string
+  created_at: string
+  driver: RideDriver
+}
+
+export interface RideList {
+  items: Ride[]
+  total: number
+}
+
+export interface CreateRidePayload {
+  origin_name: string
+  origin_latitude: number
+  origin_longitude: number
+  destination_name: string
+  destination_latitude: number
+  destination_longitude: number
+  departure_time: string
+  available_seats: number
+  price_per_seat: number
+  vehicle_model?: string | null
+  vehicle_plate?: string | null
+  women_only: boolean
+}
+
+export type UpdateRidePayload = Partial<CreateRidePayload>
+
+export interface RideFilters {
+  origin?: string
+  destination?: string
+  departure_date?: string
+  women_only?: boolean
+}
+
+export type LocationSource = 'search' | 'map'
+
+export interface LocationSuggestion {
+  id: string
+  name: string
+  label: string
+  address: string
+  area: string | null
+  city: string | null
+  state: string | null
+  country: string | null
+  latitude: number
+  longitude: number
+}
+
+export interface SelectedLocation extends LocationSuggestion {
+  source: LocationSource
+  manuallyAdjusted?: boolean
+  addressLookupFailed?: boolean
+}
+
+export interface RideMatchPayload {
+  pickup_name: string
+  pickup_latitude: number
+  pickup_longitude: number
+  destination_name: string
+  destination_latitude: number
+  destination_longitude: number
+  desired_departure_time: string
+  time_flexibility_minutes: number
+  seats_required: number
+  women_only: boolean
+}
+
+export interface RideMatchSearch {
+  pickup_name: string
+  pickup_latitude: string
+  pickup_longitude: string
+  destination_name: string
+  destination_latitude: string
+  destination_longitude: string
+  desired_departure_time: string
+  time_flexibility_minutes: number
+  seats_required: number
+  women_only: boolean
+  women_only_eligible: boolean
+  eligibility_note: string | null
+}
+
+export interface RideMatch {
+  ride_id: string
+  driver: RideDriver
+  origin_name: string
+  origin_latitude: string
+  origin_longitude: string
+  destination_name: string
+  destination_latitude: string
+  destination_longitude: string
+  departure_time: string
+  available_seats: number
+  price_per_seat: string
+  vehicle_model: string | null
+  vehicle_plate: string | null
+  women_only: boolean
+  status: string
+  compatibility_score: number
+  route_compatibility_score: number
+  time_compatibility_score: number
+  proximity_score: number
+  preference_score: number
+  pickup_distance_km: number
+  destination_distance_km: number
+  departure_time_difference_minutes: number
+  direction_difference_degrees: number
+  explanations: string[]
+  route_estimation_note: string
+}
+
+export interface RideMatchesResponse {
+  matches: RideMatch[]
+  total_matches: number
+  candidates_evaluated: number
+  search: RideMatchSearch
+}
+
+export interface RoadRoute {
+  coordinates: Array<[number, number]>
+  distanceKm: number
+  durationMinutes: number
+}
+
+export type JoinRequestStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'cancelled'
+
+export type BookingStatus = 'confirmed' | 'cancelled' | 'completed'
+
+export interface BookingRide {
+  id: string
+  origin_name: string
+  destination_name: string
+  departure_time: string
+  available_seats: number
+  price_per_seat: string
+  vehicle_model?: string | null
+  vehicle_plate?: string | null
+  women_only: boolean
+  status: string
+  driver: RideDriver
+}
+
+export interface RequestPerson {
+  id: string
+  full_name: string
+  username: string
+}
+
+export interface JoinRequestPayload {
+  ride_id: string
+  seats_requested: number
+}
+
+export interface JoinRequest {
+  id: string
+  ride_id: string | null
+  ride: BookingRide | null
+  passenger: RequestPerson
+  pickup_name: string
+  dropoff_name: string
+  desired_departure_time: string
+  seats_requested: number
+  status: JoinRequestStatus
+  created_at: string
+}
+
+export interface Booking {
+  id: string
+  ride_id: string
+  ride: BookingRide
+  passenger: RequestPerson
+  seats_booked: number
+  total_price: string
+  status: BookingStatus
+  created_at: string
+}
+
+export type TripStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled'
+
+export interface TripBooking {
+  id: string
+  passenger: RequestPerson
+  seats_booked: number
+  total_price: string
+  status: BookingStatus
+  created_at: string
+}
+
+export interface Trip {
+  id: string
+  status: TripStatus
+  origin_name: string
+  origin_latitude: string
+  origin_longitude: string
+  destination_name: string
+  destination_latitude: string
+  destination_longitude: string
+  departure_time: string
+  started_at: string | null
+  completed_at: string | null
+  available_seats: number
+  price_per_seat: string
+  vehicle_model: string | null
+  vehicle_plate: string | null
+  women_only: boolean
+  driver: RideDriver
+  bookings: TripBooking[]
+  viewer_role: 'driver' | 'passenger'
+  your_booking: TripBooking | null
+}
+
+export interface AppNotification {
+  id: string
+  type: string
+  title: string
+  message: string
+  reference_id: string | null
+  is_read: boolean
+  created_at: string
+}
