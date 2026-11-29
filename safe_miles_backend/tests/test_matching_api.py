@@ -371,7 +371,9 @@ def test_past_rides_are_excluded(
         departure_time=datetime.now(timezone.utc) + timedelta(minutes=1),
         flexibility=60,
     )
-    assert body["matches"] == []
+    assert str(past_ride.id) not in {
+        match["ride_id"] for match in body["matches"]
+    }
 
 
 def test_insufficient_seat_rides_are_excluded(

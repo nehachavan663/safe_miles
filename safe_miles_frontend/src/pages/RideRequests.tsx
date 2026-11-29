@@ -34,14 +34,26 @@ const statusLabels: Record<string, string> = {
   completed: 'Completed',
 }
 
+const bookingStatusLabels: Record<string, string> = {
+  confirmed: 'Confirmed',
+  cancelled: 'Cancelled',
+  completed: 'Completed',
+}
+
 const tripStatusLabels: Record<string, string> = {
-  scheduled: 'Scheduled',
-  in_progress: 'In progress',
+  scheduled: 'Upcoming',
+  in_progress: 'Ongoing',
   completed: 'Completed',
   cancelled: 'Cancelled',
 }
 
-function StatusBadge({ status }: { status: string }) {
+function StatusBadge({
+  status,
+  labels = statusLabels,
+}: {
+  status: string
+  labels?: Record<string, string>
+}) {
   const className =
     status === 'approved' || status === 'confirmed' || status === 'completed'
       ? 'badge badge-live'
@@ -51,7 +63,7 @@ function StatusBadge({ status }: { status: string }) {
           ? 'badge badge-error'
           : 'badge badge-neutral'
   return (
-    <span className={className}>{statusLabels[status] ?? status}</span>
+    <span className={className}>{labels[status] ?? status}</span>
   )
 }
 
@@ -72,6 +84,10 @@ export default function RideRequests() {
   const [busyKeys, setBusyKeys] = useState<Record<string, boolean>>({})
   const busyRef = useRef<Record<string, boolean>>({})
   const [cancelTarget, setCancelTarget] = useState<JoinRequest | null>(null)
+  const [tripActionTarget, setTripActionTarget] = useState<{
+    trip: Trip
+    action: 'start' | 'complete'
+  } | null>(null)
 
   const loadAll = useCallback(async () => {
     setErrors({ incoming: '', outgoing: '', bookings: '' })
@@ -231,6 +247,13 @@ export default function RideRequests() {
     } finally {
       endAction(key)
     }
+  }
+
+  async function confirmTripAction() {
+    if (!tripActionTarget) return
+    const { trip, action } = tripActionTarget
+    await updateTrip(trip, action === 'start')
+    setTripActionTarget(null)
   }
 
   return (
@@ -564,7 +587,10 @@ export default function RideRequests() {
                             <strong>{booking.ride.driver.full_name}</strong>
                           </span>
                         </span>
-                        <StatusBadge status={booking.status} />
+                        <StatusBadge
+                          status={booking.status}
+                          labels={bookingStatusLabels}
+                        />
                       </div>
                       <p className="ride-route">
                         <span>{booking.ride.origin_name}</span>
@@ -598,6 +624,18 @@ export default function RideRequests() {
                             </dd>
                           </div>
                         ) : null}
+                        {trip?.started_at ? (
+                          <div>
+                            <dt>Started</dt>
+                            <dd>{formatDateTime(trip.started_at)}</dd>
+                          </div>
+                        ) : null}
+                        {trip?.completed_at ? (
+                          <div>
+                            <dt>Completed</dt>
+                            <dd>{formatDateTime(trip.completed_at)}</dd>
+                          </div>
+                        ) : null}
                       </dl>
                       {trip?.viewer_role === 'driver' &&
                       trip.status === 'scheduled' ? (
@@ -606,11 +644,10 @@ export default function RideRequests() {
                             type="button"
                             className="btn btn-primary btn-sm"
                             disabled={Boolean(busyKeys[`start:${trip.id}`])}
-                            onClick={() => void updateTrip(trip, true)}
+                            onClick={() =>
+                              setTripActionTarget({ trip, action: 'start' })
+                            }
                           >
-                            {busyKeys[`start:${trip.id}`] ? (
-                              <span className="spinner" aria-hidden="true" />
-                            ) : null}
                             Start trip
                           </button>
                         </div>
@@ -622,11 +659,10 @@ export default function RideRequests() {
                             type="button"
                             className="btn btn-primary btn-sm"
                             disabled={Boolean(busyKeys[`complete:${trip.id}`])}
-                            onClick={() => void updateTrip(trip, false)}
+                            onClick={() =>
+                              setTripActionTarget({ trip, action: 'complete' })
+                            }
                           >
-                            {busyKeys[`complete:${trip.id}`] ? (
-                              <span className="spinner" aria-hidden="true" />
-                            ) : null}
                             Complete trip
                           </button>
                         </div>
@@ -649,6 +685,73 @@ export default function RideRequests() {
           </section>
         </>
       )}
+
+      {tripActionTarget ? (
+        <div
+          className="modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="trip-action-title"
+          aria-describedby="trip-action-description"
+        >
+          <div className="modal-panel">
+            <h2 className="modal-title" id="trip-action-title">
+              {tripActionTarget.action === 'start'
+                ? 'Start this trip?'
+                : 'Complete this trip?'}
+            </h2>
+            <div className="modal-ride-summary">
+              <p className="ride-route">
+                <span>{tripActionTarget.trip.origin_name}</span>
+                <ArrowRightIcon width={16} height={16} />
+                <span>{tripActionTarget.trip.destination_name}</span>
+              </p>
+              <p className="ride-meta">
+                <CalendarIcon width={14} height={14} />
+                {formatDateTime(tripActionTarget.trip.departure_time)}
+              </p>
+            </div>
+            <p className="modal-body" id="trip-action-description">
+              {tripActionTarget.action === 'start'
+                ? 'Confirmed passengers will see the trip as Ongoing. Start only when the journey is beginning.'
+                : 'Confirmed passengers will see the trip as Completed. This action cannot be undone.'}
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setTripActionTarget(null)}
+                disabled={Boolean(
+                  busyKeys[
+                    `${tripActionTarget.action}:${tripActionTarget.trip.id}`
+                  ],
+                )}
+              >
+                Not now
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void confirmTripAction()}
+                disabled={Boolean(
+                  busyKeys[
+                    `${tripActionTarget.action}:${tripActionTarget.trip.id}`
+                  ],
+                )}
+              >
+                {busyKeys[
+                  `${tripActionTarget.action}:${tripActionTarget.trip.id}`
+                ] ? (
+                  <span className="spinner" aria-hidden="true" />
+                ) : null}
+                {tripActionTarget.action === 'start'
+                  ? 'Start trip'
+                  : 'Complete trip'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {cancelTarget ? (
         <div

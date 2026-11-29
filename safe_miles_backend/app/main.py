@@ -2,7 +2,21 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.routers import auth, bookings, health, notifications, rides, trips, users
+from app.routers import (
+    admin,
+    auth,
+    bookings,
+    emergency_alerts,
+    health,
+    notifications,
+    ratings,
+    rides,
+    safety_reports,
+    trip_locations,
+    trips,
+    trusted_contacts,
+    users,
+)
 
 API_V1_PREFIX = "/api/v1"
 
@@ -27,6 +41,12 @@ app.include_router(rides.router, prefix=API_V1_PREFIX)
 app.include_router(bookings.router, prefix=API_V1_PREFIX)
 app.include_router(notifications.router, prefix=API_V1_PREFIX)
 app.include_router(trips.router, prefix=API_V1_PREFIX)
+app.include_router(trip_locations.router, prefix=API_V1_PREFIX)
+app.include_router(trusted_contacts.router, prefix=API_V1_PREFIX)
+app.include_router(emergency_alerts.router, prefix=API_V1_PREFIX)
+app.include_router(ratings.router, prefix=API_V1_PREFIX)
+app.include_router(safety_reports.router, prefix=API_V1_PREFIX)
+app.include_router(admin.router, prefix=API_V1_PREFIX)
 
 
 @app.get("/", tags=["root"])

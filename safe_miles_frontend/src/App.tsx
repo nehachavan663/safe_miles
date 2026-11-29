@@ -1,4 +1,5 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { useMemo } from 'react'
+import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 
 import GuestRoute from './components/GuestRoute'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -7,43 +8,68 @@ import { ThemeProvider } from './context/ThemeContext'
 import { ToastProvider } from './context/ToastContext'
 import DashboardLayout from './layouts/DashboardLayout'
 import MainLayout from './layouts/MainLayout'
+import Admin from './pages/Admin'
 import Dashboard from './pages/Dashboard'
 import FindRide from './pages/FindRide'
 import Login from './pages/Login'
 import NotFound from './pages/NotFound'
+import Notifications from './pages/Notifications'
 import OfferRide from './pages/OfferRide'
 import Profile from './pages/Profile'
+import Ratings from './pages/Ratings'
 import Register from './pages/Register'
 import RideRequests from './pages/RideRequests'
+import SafetyCenter from './pages/SafetyCenter'
+import TrustedContacts from './pages/TrustedContacts'
 import Welcome from './pages/Welcome'
 
 export default function App() {
+  const router = useMemo(
+    () =>
+      createBrowserRouter([
+        {
+          element: <MainLayout />,
+          children: [
+            { path: '/', element: <Welcome /> },
+            {
+              element: <GuestRoute />,
+              children: [
+                { path: '/login', element: <Login /> },
+                { path: '/register', element: <Register /> },
+              ],
+            },
+            { path: '*', element: <NotFound /> },
+          ],
+        },
+        {
+          element: <ProtectedRoute />,
+          children: [
+            {
+              element: <DashboardLayout />,
+              children: [
+                { path: '/admin', element: <Admin /> },
+                { path: '/dashboard', element: <Dashboard /> },
+                { path: '/notifications', element: <Notifications /> },
+                { path: '/profile', element: <Profile /> },
+                { path: '/ratings', element: <Ratings /> },
+                { path: '/rides', element: <FindRide /> },
+                { path: '/rides/offer', element: <OfferRide /> },
+                { path: '/rides/requests', element: <RideRequests /> },
+                { path: '/safety', element: <SafetyCenter /> },
+                { path: '/trusted-contacts', element: <TrustedContacts /> },
+              ],
+            },
+          ],
+        },
+      ]),
+    [],
+  )
+
   return (
     <ThemeProvider>
       <ToastProvider>
         <AuthProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route element={<MainLayout />}>
-                <Route path="/" element={<Welcome />} />
-                <Route element={<GuestRoute />}>
-                  <Route path="/login" element={<Login />} />
-                  <Route path="/register" element={<Register />} />
-                </Route>
-                <Route path="*" element={<NotFound />} />
-              </Route>
-
-              <Route element={<ProtectedRoute />}>
-                <Route element={<DashboardLayout />}>
-                  <Route path="/dashboard" element={<Dashboard />} />
-                  <Route path="/profile" element={<Profile />} />
-                  <Route path="/rides" element={<FindRide />} />
-                  <Route path="/rides/offer" element={<OfferRide />} />
-                  <Route path="/rides/requests" element={<RideRequests />} />
-                </Route>
-              </Route>
-            </Routes>
-          </BrowserRouter>
+          <RouterProvider router={router} />
         </AuthProvider>
       </ToastProvider>
     </ThemeProvider>

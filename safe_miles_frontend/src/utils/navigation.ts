@@ -8,6 +8,7 @@ import {
   RouteIcon,
   SettingsIcon,
   ShieldIcon,
+  StarIcon,
   UserIcon,
   UsersIcon,
 } from '../components/Icons'
@@ -20,6 +21,7 @@ export interface DashboardNavItem {
   to?: string
   available: boolean
   end?: boolean
+  adminOnly?: boolean
 }
 
 export const dashboardNavigation: DashboardNavItem[] = [
@@ -56,18 +58,34 @@ export const dashboardNavigation: DashboardNavItem[] = [
   },
   {
     label: 'Trusted Contacts',
+    to: '/trusted-contacts',
     icon: UsersIcon,
-    available: false,
+    available: true,
   },
   {
     label: 'Notifications',
+    to: '/notifications',
     icon: BellIcon,
-    available: false,
+    available: true,
   },
   {
     label: 'Safety & Emergency',
+    to: '/safety',
     icon: ShieldIcon,
-    available: false,
+    available: true,
+  },
+  {
+    label: 'Ratings',
+    to: '/ratings',
+    icon: StarIcon,
+    available: true,
+  },
+  {
+    label: 'Admin',
+    to: '/admin',
+    icon: ShieldIcon,
+    available: true,
+    adminOnly: true,
   },
   {
     label: 'Settings',

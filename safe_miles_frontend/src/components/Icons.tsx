@@ -256,6 +256,15 @@ export function ArrowLeftIcon(props: IconProps) {
   )
 }
 
+export function RefreshIcon(props: IconProps) {
+  return (
+    <svg aria-hidden="true" {...base} {...props}>
+      <path d="M20 11a8 8 0 10-2.3 6.7" />
+      <path d="M20 4v7h-7" />
+    </svg>
+  )
+}
+
 export function SunIcon(props: IconProps) {
   return (
     <svg aria-hidden="true" {...base} {...props}>

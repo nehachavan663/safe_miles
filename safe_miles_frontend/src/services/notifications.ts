@@ -14,3 +14,8 @@ export async function markNotificationRead(
   )
   return response.data
 }
+
+export async function markAllNotificationsRead(): Promise<AppNotification[]> {
+  const response = await api.post<AppNotification[]>('/notifications/read-all')
+  return response.data
+}

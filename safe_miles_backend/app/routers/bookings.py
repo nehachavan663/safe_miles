@@ -12,6 +12,7 @@ from app.schemas.booking import (
     JoinRequestRead,
 )
 from app.services.booking_service import (
+    BookingConflictError,
     DuplicateJoinRequestError,
     InsufficientSeatsError,
     InvalidRequestStateError,
@@ -73,6 +74,10 @@ def create_join_request_endpoint(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="You already have an active request for this ride.",
+        ) from exc
+    except BookingConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
     return JoinRequestRead.model_validate(request)
 
@@ -190,7 +195,7 @@ def cancel_request_endpoint(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
         ) from exc
-    except InvalidRequestStateError as exc:
+    except (InvalidRequestStateError, InvalidRideStateError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc

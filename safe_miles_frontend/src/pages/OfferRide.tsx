@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useBlocker } from 'react-router-dom'
 
 import { Alert } from '../components/Alert'
 import {
@@ -20,6 +20,7 @@ import { useRoutePreview } from '../hooks/useRoutePreview'
 import { useToast } from '../hooks/useToast'
 import { getApiErrorMessage } from '../services/api'
 import {
+  cancelRide,
   createRide,
   deleteRide,
   fetchMyRides,
@@ -131,7 +132,7 @@ function rideToFormValues(ride: Ride): OfferFormValues {
       ride.destination_longitude,
     ),
     departureTime: toDateTimeLocalValue(ride.departure_time),
-    availableSeats: String(ride.available_seats),
+    availableSeats: String(ride.capacity_seats ?? ride.available_seats),
     pricePerSeat: String(ride.price_per_seat),
     vehicleMake: make,
     vehicleModel: model,
@@ -174,6 +175,7 @@ export default function OfferRide() {
   const womenOnlyEligible = isWomenOnlyEligible(user)
 
   const [values, setValues] = useState<OfferFormValues>(initialValues)
+  const [savedValues, setSavedValues] = useState<OfferFormValues>(initialValues)
   const [errors, setErrors] = useState<OfferFormErrors>({})
   const [serverError, setServerError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -185,6 +187,9 @@ export default function OfferRide() {
   const [deleteTarget, setDeleteTarget] = useState<Ride | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const deleteInFlight = useRef(false)
+  const [cancelTarget, setCancelTarget] = useState<Ride | null>(null)
+  const [isCancelling, setIsCancelling] = useState(false)
+  const cancelInFlight = useRef(false)
   const [hideTarget, setHideTarget] = useState<Ride | null>(null)
   const [isHiding, setIsHiding] = useState(false)
   const hideInFlight = useRef(false)
@@ -275,6 +280,22 @@ export default function OfferRide() {
     isLoading: isRouteLoading,
     error: routeError,
   } = useRoutePreview(values.pickup, values.destination)
+
+  const isDirty =
+    !isSubmitting && JSON.stringify(values) !== JSON.stringify(savedValues)
+  const blocker = useBlocker(isDirty)
+
+  useEffect(() => {
+    if (!isDirty) return
+
+    function warnBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+
+    window.addEventListener('beforeunload', warnBeforeUnload)
+    return () => window.removeEventListener('beforeunload', warnBeforeUnload)
+  }, [isDirty])
 
   if (!user) {
     return null
@@ -387,6 +408,7 @@ export default function OfferRide() {
         setEditingRideId(null)
         cancelMapSelection()
         setValues(initialValues)
+        setSavedValues(initialValues)
         setErrors({})
         setFormResetKey((current) => current + 1)
       } else {
@@ -397,6 +419,7 @@ export default function OfferRide() {
         )
         cancelMapSelection()
         setValues(initialValues)
+        setSavedValues(initialValues)
         setErrors({})
         setFormResetKey((current) => current + 1)
       }
@@ -421,6 +444,7 @@ export default function OfferRide() {
     if (publishInFlight.current) return
     setEditingRideId(ride.id)
     setValues(rideToFormValues(ride))
+    setSavedValues(rideToFormValues(ride))
     setErrors({})
     setServerError('')
     cancelMapSelection()
@@ -435,6 +459,7 @@ export default function OfferRide() {
     if (publishInFlight.current) return
     setEditingRideId(null)
     setValues(initialValues)
+    setSavedValues(initialValues)
     setErrors({})
     setServerError('')
     cancelMapSelection()
@@ -459,6 +484,29 @@ export default function OfferRide() {
     } finally {
       deleteInFlight.current = false
       setIsDeleting(false)
+    }
+  }
+
+  async function handleCancel() {
+    if (!cancelTarget || cancelInFlight.current) return
+    const rideId = cancelTarget.id
+    cancelInFlight.current = true
+    setIsCancelling(true)
+    try {
+      const updated = await cancelRide(rideId)
+      setRides((current) =>
+        current.map((ride) => (ride.id === rideId ? updated : ride)),
+      )
+      notify('Ride cancelled. Participants were notified.', 'success')
+      setCancelTarget(null)
+    } catch (error) {
+      notify(
+        getApiErrorMessage(error, 'We could not cancel this ride.'),
+        'error',
+      )
+    } finally {
+      cancelInFlight.current = false
+      setIsCancelling(false)
     }
   }
 
@@ -822,9 +870,22 @@ export default function OfferRide() {
                           </button>
                           <button
                             type="button"
+                            className="btn btn-secondary btn-sm btn-block"
+                            aria-label={`Cancel Ride: ${ride.origin_name} to ${ride.destination_name}`}
+                            onClick={() => {
+                              setDeleteTarget(null)
+                              setHideTarget(null)
+                              setCancelTarget(ride)
+                            }}
+                          >
+                            Cancel Ride
+                          </button>
+                          <button
+                            type="button"
                             className="btn btn-danger btn-sm btn-block"
                             aria-label={`Delete Ride: ${ride.origin_name} to ${ride.destination_name}`}
                             onClick={() => {
+                              setCancelTarget(null)
                               setHideTarget(null)
                               setDeleteTarget(ride)
                             }}
@@ -838,6 +899,7 @@ export default function OfferRide() {
                           className="btn btn-secondary btn-sm btn-block"
                           aria-label={`Remove from History: ${ride.origin_name} to ${ride.destination_name}`}
                           onClick={() => {
+                            setCancelTarget(null)
                             setDeleteTarget(null)
                             setHideTarget(ride)
                           }}
@@ -910,6 +972,62 @@ export default function OfferRide() {
         </div>
       ) : null}
 
+      {cancelTarget ? (
+        <div
+          className="modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-ride-title"
+          aria-describedby="cancel-ride-description"
+        >
+          <div className="modal-panel">
+            <h2 className="modal-title" id="cancel-ride-title">
+              Cancel this ride?
+            </h2>
+            <div className="modal-ride-summary">
+              <p className="ride-route">
+                <span>{cancelTarget.origin_name}</span>
+                <ArrowRightIcon width={16} height={16} />
+                <span>{cancelTarget.destination_name}</span>
+              </p>
+              <p className="ride-meta">
+                <CalendarIcon width={14} height={14} />
+                {formatDateTime(cancelTarget.departure_time)}
+              </p>
+            </div>
+            <p className="modal-body" id="cancel-ride-description">
+              Participants will be notified and the ride will close to new
+              requests. Ride history is preserved.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setCancelTarget(null)}
+                disabled={isCancelling}
+              >
+                Keep Ride
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => void handleCancel()}
+                disabled={isCancelling}
+              >
+                {isCancelling ? (
+                  <>
+                    <span className="spinner" aria-hidden="true" />
+                    Cancelling…
+                  </>
+                ) : (
+                  'Cancel Ride'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {hideTarget ? (
         <div
           className="modal"
@@ -960,6 +1078,42 @@ export default function OfferRide() {
                 ) : (
                   'Remove from History'
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {blocker.state === 'blocked' ? (
+        <div
+          className="modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="leave-offer-title"
+          aria-describedby="leave-offer-description"
+        >
+          <div className="modal-panel">
+            <h2 className="modal-title" id="leave-offer-title">
+              Leave without saving?
+            </h2>
+            <p className="modal-body" id="leave-offer-description">
+              This ride form has unsaved changes. Stay to keep editing, or leave
+              to discard them. Nothing has been published.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => blocker.reset?.()}
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => blocker.proceed?.()}
+              >
+                Discard and leave
               </button>
             </div>
           </div>

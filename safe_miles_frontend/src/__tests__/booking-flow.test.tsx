@@ -294,6 +294,42 @@ describe('booking and join request flows', () => {
     )
   })
 
+  it('warns before discarding unsaved ride form changes', async () => {
+    const user = userEvent.setup()
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', {
+        name: /publish a women-only ride/i,
+      }),
+    ).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Vehicle plate'), 'KA01ZZ9999')
+    await user.click(screen.getByRole('link', { name: 'Find a ride' }))
+
+    const dialog = await screen.findByRole('dialog', {
+      name: /leave without saving/i,
+    })
+    expect(dialog).toHaveTextContent('Nothing has been published.')
+    expect(window.location.pathname).toBe('/rides/offer')
+
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: /leave without saving/i }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(window.location.pathname).toBe('/rides/offer')
+
+    await user.click(screen.getByRole('link', { name: 'Find a ride' }))
+    await user.click(screen.getByRole('button', { name: 'Discard and leave' }))
+    expect(
+      await screen.findByRole('heading', { name: /browse upcoming rides/i }),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/rides')
+  })
+
   it('submits a join request with the selected seat count and shows pending', async () => {
     const user = userEvent.setup()
     render(<App />)
@@ -328,6 +364,9 @@ describe('booking and join request flows', () => {
       await screen.findByText(/request sent\. the driver will review/i),
     ).toBeInTheDocument()
     expect(screen.getByText('Request pending')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /review request status/i }),
+    ).toHaveAttribute('href', '/rides/requests')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -388,6 +427,26 @@ describe('booking and join request flows', () => {
     expect(
       screen.queryByRole('button', { name: /request to join/i }),
     ).not.toBeInTheDocument()
+  })
+
+  it('refreshes a pending request status from the confirmation', async () => {
+    const user = userEvent.setup()
+    bookingMocks.fetchOutgoingRequests
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([makeRequest('approved')])
+    render(<App />)
+
+    await findRide(user)
+    await user.click(screen.getByRole('button', { name: /request to join/i }))
+    await user.click(
+      await screen.findByRole('button', { name: /send request/i }),
+    )
+    await screen.findByText(/request sent\. the driver will review/i)
+
+    await user.click(screen.getByRole('button', { name: /refresh status/i }))
+    await waitFor(() =>
+      expect(screen.getByText('Request approved')).toBeInTheDocument(),
+    )
   })
 
   it('lists incoming driver requests and approves one', async () => {

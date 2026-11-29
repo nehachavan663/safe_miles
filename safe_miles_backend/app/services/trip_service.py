@@ -32,6 +32,9 @@ class InvalidTripStateError(TripServiceError):
     pass
 
 
+ACTIVE_TRIP_BOOKING_STATUSES = (BookingStatus.CONFIRMED, BookingStatus.COMPLETED)
+
+
 def _trip_query():
     return select(Ride).options(
         joinedload(Ride.driver),
@@ -51,13 +54,17 @@ def _booking_read(booking: Booking) -> TripBookingRead:
 
 
 def _trip_read(ride: Ride, viewer: User) -> TripRead:
-    bookings = sorted(ride.bookings, key=lambda item: item.created_at)
+    bookings = sorted(
+        (
+            item
+            for item in ride.bookings
+            if item.status in ACTIVE_TRIP_BOOKING_STATUSES
+        ),
+        key=lambda item: item.created_at,
+    )
     is_driver = ride.driver_id == viewer.id
     if is_driver:
-        own = next(
-            (item for item in bookings if item.status == BookingStatus.CONFIRMED),
-            None,
-        )
+        own = None
     else:
         own = next(
             (item for item in bookings if item.passenger_id == viewer.id), None
@@ -76,6 +83,7 @@ def _trip_read(ride: Ride, viewer: User) -> TripRead:
         started_at=ride.started_at,
         completed_at=ride.completed_at,
         available_seats=ride.available_seats,
+        capacity_seats=ride.capacity_seats,
         price_per_seat=ride.price_per_seat,
         vehicle_model=ride.vehicle_model,
         vehicle_plate=ride.vehicle_plate,
@@ -93,10 +101,11 @@ def list_trips(db: Session, user: User) -> list[TripRead]:
         .distinct()
         .join(Booking, Booking.ride_id == Ride.id)
         .where(
+            Booking.status.in_(ACTIVE_TRIP_BOOKING_STATUSES),
             or_(
                 Booking.passenger_id == user.id,
                 Ride.driver_id == user.id,
-            )
+            ),
         )
         .order_by(Ride.departure_time.desc())
     )
@@ -113,8 +122,15 @@ def get_trip(db: Session, ride_id: uuid.UUID, user: User) -> TripRead:
     if ride is None:
         raise TripNotFoundError
     is_driver = ride.driver_id == user.id
-    is_passenger = any(item.passenger_id == user.id for item in ride.bookings)
-    if not is_driver and not is_passenger:
+    is_passenger = any(
+        item.passenger_id == user.id
+        and item.status in ACTIVE_TRIP_BOOKING_STATUSES
+        for item in ride.bookings
+    )
+    has_active_booking = any(
+        item.status in ACTIVE_TRIP_BOOKING_STATUSES for item in ride.bookings
+    )
+    if not has_active_booking or (not is_driver and not is_passenger):
         raise TripNotFoundError
     if ride.women_only and not is_women_only_eligible(user):
         raise TripNotFoundError
@@ -129,6 +145,16 @@ def _locked_ride(db: Session, ride_id: uuid.UUID) -> Ride:
 
 
 def _is_participant(db: Session, ride: Ride, user: User) -> bool:
+    active_booking = db.scalar(
+        select(Booking.id)
+        .where(
+            Booking.ride_id == ride.id,
+            Booking.status.in_(ACTIVE_TRIP_BOOKING_STATUSES),
+        )
+        .limit(1)
+    )
+    if active_booking is None:
+        return False
     if ride.driver_id == user.id:
         return True
     return (
@@ -137,6 +163,7 @@ def _is_participant(db: Session, ride: Ride, user: User) -> bool:
             .where(
                 Booking.ride_id == ride.id,
                 Booking.passenger_id == user.id,
+                Booking.status.in_(ACTIVE_TRIP_BOOKING_STATUSES),
             )
             .limit(1)
         )
@@ -166,10 +193,11 @@ def start_trip(db: Session, ride_id: uuid.UUID, driver: User) -> TripRead:
     if ride.women_only and not is_women_only_eligible(driver):
         raise TripForbiddenError("The driver is not eligible for a women-only trip.")
 
-    earliest = ride.departure_time - timedelta(
-        minutes=settings.TRIP_START_WINDOW_MINUTES
-    )
-    if datetime.now(timezone.utc) < earliest:
+    window = timedelta(minutes=settings.TRIP_START_WINDOW_MINUTES)
+    earliest = ride.departure_time - window
+    latest = ride.departure_time + window
+    now = datetime.now(timezone.utc)
+    if now < earliest or now > latest:
         raise InvalidTripStateError(
             "The trip can only be started within its departure window."
         )

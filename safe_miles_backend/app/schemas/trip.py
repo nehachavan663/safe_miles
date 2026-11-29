@@ -33,6 +33,7 @@ class TripRead(BaseModel):
     started_at: datetime | None
     completed_at: datetime | None
     available_seats: int
+    capacity_seats: int
     price_per_seat: Decimal
     vehicle_model: str | None
     vehicle_plate: str | None

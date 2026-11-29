@@ -10,6 +10,7 @@ from app.schemas.booking import NotificationRead
 from app.services.booking_service import (
     RideForbiddenError,
     list_notifications,
+    mark_all_notifications_read,
     mark_notification_read,
 )
 
@@ -28,6 +29,19 @@ def list_notifications_endpoint(
     db: DbSession,
 ) -> list[NotificationRead]:
     items = list_notifications(db, current_user)
+    return [NotificationRead.model_validate(item) for item in items]
+
+
+@router.post(
+    "/read-all",
+    response_model=list[NotificationRead],
+    summary="Mark all of the caller's notifications as read",
+)
+def mark_all_notifications_read_endpoint(
+    current_user: MutationUser,
+    db: DbSession,
+) -> list[NotificationRead]:
+    items = mark_all_notifications_read(db, current_user)
     return [NotificationRead.model_validate(item) for item in items]
 
 

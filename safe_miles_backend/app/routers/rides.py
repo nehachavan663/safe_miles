@@ -176,8 +176,7 @@ def update_ride_endpoint(
         ) from exc
     except InvalidRideStateError as exc:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Only scheduled rides can be updated.",
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
     except WomenOnlyEligibilityError as exc:
         raise HTTPException(

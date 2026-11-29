@@ -6,7 +6,12 @@ import { Alert } from '../components/Alert'
 import { JoinRequestDialog } from '../components/JoinRequestDialog'
 import { LocationAutocomplete } from '../components/LocationAutocomplete'
 import { LocationMapPicker } from '../components/LocationMapPicker'
-import { PlusCircleIcon, RouteIcon, SearchIcon } from '../components/Icons'
+import {
+  ArrowRightIcon,
+  PlusCircleIcon,
+  RouteIcon,
+  SearchIcon,
+} from '../components/Icons'
 import { RideCard } from '../components/RideCard'
 import { TripSummary } from '../components/TripSummary'
 import { useAuth } from '../hooks/useAuth'
@@ -17,6 +22,7 @@ import { getApiErrorMessage } from '../services/api'
 import { fetchOutgoingRequests } from '../services/bookings'
 import { fetchRideMatches } from '../services/rides'
 import type {
+  JoinRequest,
   JoinRequestStatus,
   RideMatch,
   RideMatchPayload,
@@ -36,6 +42,20 @@ interface SearchFormValues {
 }
 
 type SearchFormErrors = Partial<Record<keyof SearchFormValues, string>>
+
+function requestStatusesByRide(
+  requests: JoinRequest[],
+): Record<string, JoinRequestStatus> {
+  const statuses: Record<string, JoinRequestStatus> = {}
+  for (const item of requests) {
+    if (!item.ride_id) continue
+    const current = statuses[item.ride_id]
+    if (!current || current === 'rejected' || current === 'cancelled') {
+      statuses[item.ride_id] = item.status
+    }
+  }
+  return statuses
+}
 
 const FLEXIBILITY_OPTIONS = [0, 15, 30, 45, 60, 90, 120, 180]
 
@@ -71,21 +91,22 @@ export default function FindRide() {
   const searchRequestId = useRef(0)
   const searchInFlight = useRef(false)
 
+  async function refreshRequestStatuses() {
+    try {
+      const requests = await fetchOutgoingRequests()
+      setRequestStatuses(requestStatusesByRide(requests))
+    } catch {
+      return
+    }
+  }
+
   useEffect(() => {
     let isActive = true
 
     fetchOutgoingRequests()
       .then((requests) => {
         if (!isActive) return
-        const statuses: Record<string, JoinRequestStatus> = {}
-        for (const item of requests) {
-          if (!item.ride_id) continue
-          const current = statuses[item.ride_id]
-          if (!current || current === 'rejected' || current === 'cancelled') {
-            statuses[item.ride_id] = item.status
-          }
-        }
-        setRequestStatuses(statuses)
+        setRequestStatuses(requestStatusesByRide(requests))
       })
       .catch(() => undefined)
 
@@ -532,6 +553,19 @@ export default function FindRide() {
         <div className="u-mt-5">
           <Alert variant="success" title="Request sent">
             {confirmation}
+            <div className="quick-actions u-mt-2">
+              <Link to="/rides/requests" className="quick-action">
+                Review request status
+                <ArrowRightIcon width={14} height={14} />
+              </Link>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void refreshRequestStatuses()}
+              >
+                Refresh status
+              </button>
+            </div>
           </Alert>
         </div>
       ) : null}

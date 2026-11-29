@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime, time, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.booking import Booking
@@ -14,6 +14,8 @@ from app.services.matching_service import (
     WomenOnlyEligibilityError,
     is_women_only_eligible,
 )
+from app.services.notification_service import notify_many
+from app.services.seat_service import committed_seat_total
 
 
 class RideServiceError(Exception):
@@ -68,6 +70,7 @@ def create_ride(db: Session, driver: User, payload: RideCreate) -> Ride:
         destination_longitude=payload.destination_longitude,
         departure_time=payload.departure_time,
         available_seats=payload.available_seats,
+        capacity_seats=payload.available_seats,
         price_per_seat=payload.price_per_seat,
         vehicle_model=payload.vehicle_model,
         vehicle_plate=payload.vehicle_plate,
@@ -141,35 +144,56 @@ def list_driver_rides(
 def update_ride(
     db: Session, ride: Ride, driver: User, payload: RideUpdate
 ) -> Ride:
-    if ride.driver_id != driver.id:
+    locked = db.scalar(
+        select(Ride).where(Ride.id == ride.id).with_for_update(of=Ride)
+    )
+    if locked is None:
+        raise RideNotFoundError
+    if locked.driver_id != driver.id:
         raise RideForbiddenError
-    if ride.status != RideStatus.SCHEDULED:
-        raise InvalidRideStateError
+    if locked.status != RideStatus.SCHEDULED:
+        raise InvalidRideStateError("Only scheduled rides can be updated.")
 
     changes = payload.model_dump(exclude_unset=True)
-    if changes.get("women_only") and not is_women_only_eligible(driver):
+    women_only = changes.get("women_only", locked.women_only)
+    if women_only and not is_women_only_eligible(driver):
         raise WomenOnlyEligibilityError
-    proposed_seats = changes.get("available_seats", ride.available_seats)
-    if proposed_seats < 1:
+    proposed_capacity = changes.get("available_seats", locked.capacity_seats)
+    if proposed_capacity < 1:
         raise InvalidRideStateError("A ride must offer at least one seat.")
 
-    confirmed_seats = db.scalar(
-        select(func.coalesce(func.sum(Booking.seats_booked), 0)).where(
-            Booking.ride_id == ride.id,
-            Booking.status == BookingStatus.CONFIRMED,
-        )
-    )
-    if proposed_seats < (confirmed_seats or 0):
+    committed_seats = committed_seat_total(db, locked.id)
+    if proposed_capacity < committed_seats:
         raise InvalidRideStateError(
-            "Available seats cannot be lower than the seats already booked."
+            "Total seats cannot be lower than the seats already booked."
         )
+
+    if women_only:
+        passengers = db.scalars(
+            select(User)
+            .join(Booking, Booking.passenger_id == User.id)
+            .where(
+                Booking.ride_id == locked.id,
+                Booking.status.in_(
+                    [BookingStatus.CONFIRMED, BookingStatus.COMPLETED]
+                ),
+            )
+        ).all()
+        if any(not is_women_only_eligible(passenger) for passenger in passengers):
+            raise InvalidRideStateError(
+                "A confirmed passenger does not meet women-only ride eligibility."
+            )
 
     for field, value in changes.items():
-        setattr(ride, field, value)
+        if field == "available_seats":
+            locked.capacity_seats = value
+            continue
+        setattr(locked, field, value)
+    locked.available_seats = max(locked.capacity_seats - committed_seats, 0)
 
     db.commit()
-    db.refresh(ride)
-    return get_ride(db, ride.id)
+    db.refresh(locked)
+    return get_ride(db, locked.id)
 
 
 def _ensure_ride_has_no_protected_relationships(
@@ -195,34 +219,65 @@ def _ensure_ride_has_no_protected_relationships(
         raise RideProtectedError
 
 
+def _notify_ride_cancelled(db: Session, ride: Ride) -> None:
+    passenger_ids = db.scalars(
+        select(RideRequest.passenger_id).where(
+            RideRequest.ride_id == ride.id,
+            RideRequest.status.in_(
+                [RideRequestStatus.PENDING, RideRequestStatus.APPROVED]
+            ),
+        )
+    ).all()
+    notify_many(
+        db,
+        [ride.driver_id, *passenger_ids],
+        "ride_cancelled",
+        "Ride cancelled",
+        f"The ride from {ride.origin_name} to {ride.destination_name} was cancelled.",
+        str(ride.id),
+    )
+
+
 def cancel_ride(db: Session, ride: Ride, driver: User) -> Ride:
-    if ride.driver_id != driver.id:
+    locked = db.scalar(
+        select(Ride).where(Ride.id == ride.id).with_for_update(of=Ride)
+    )
+    if locked is None:
+        raise RideNotFoundError
+    if locked.driver_id != driver.id:
         raise RideForbiddenError
-    if ride.status != RideStatus.SCHEDULED:
-        raise InvalidRideStateError
+    if locked.status != RideStatus.SCHEDULED:
+        raise InvalidRideStateError("Only scheduled rides can be cancelled.")
 
-    _ensure_ride_has_no_protected_relationships(db, ride)
+    _ensure_ride_has_no_protected_relationships(db, locked)
 
-    ride.status = RideStatus.CANCELLED
+    locked.status = RideStatus.CANCELLED
+    _notify_ride_cancelled(db, locked)
     db.commit()
-    db.refresh(ride)
-    return get_ride(db, ride.id)
+    db.refresh(locked)
+    return get_ride(db, locked.id)
 
 
 def delete_ride(db: Session, ride: Ride, driver: User) -> Ride:
-    if ride.driver_id != driver.id:
+    locked = db.scalar(
+        select(Ride).where(Ride.id == ride.id).with_for_update(of=Ride)
+    )
+    if locked is None:
+        raise RideNotFoundError
+    if locked.driver_id != driver.id:
         raise RideForbiddenError
-    if ride.status == RideStatus.CANCELLED:
-        return ride
-    if ride.status != RideStatus.SCHEDULED:
-        raise InvalidRideStateError
+    if locked.status == RideStatus.CANCELLED:
+        return locked
+    if locked.status != RideStatus.SCHEDULED:
+        raise InvalidRideStateError("Only scheduled rides can be removed.")
 
-    _ensure_ride_has_no_protected_relationships(db, ride)
+    _ensure_ride_has_no_protected_relationships(db, locked)
 
-    ride.status = RideStatus.CANCELLED
+    locked.status = RideStatus.CANCELLED
+    _notify_ride_cancelled(db, locked)
     db.commit()
-    db.refresh(ride)
-    return get_ride(db, ride.id)
+    db.refresh(locked)
+    return get_ride(db, locked.id)
 
 
 def hide_ride_from_owner(db: Session, ride: Ride, driver: User) -> Ride:

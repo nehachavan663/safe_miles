@@ -753,6 +753,33 @@ describe('ride discovery and offering', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('cancels an owned scheduled ride and keeps it in history', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [ride], total: 1 })
+    window.history.pushState({}, '', '/rides/offer')
+    render(<App />)
+
+    await user.click(
+      await screen.findByRole('button', { name: /cancel ride:/i }),
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(
+      within(dialog).getByText(/participants will be notified/i),
+    ).toBeInTheDocument()
+
+    await user.click(
+      within(dialog).getByRole('button', { name: /^cancel ride$/i }),
+    )
+
+    await waitFor(() =>
+      expect(rideMocks.cancelRide).toHaveBeenCalledWith(ride.id),
+    )
+    expect(rideMocks.deleteRide).not.toHaveBeenCalled()
+    expect(
+      await screen.findByRole('button', { name: /remove from history:/i }),
+    ).toBeInTheDocument()
+  })
+
   it('does not remove the ride when deletion fails', async () => {
     const user = userEvent.setup()
     rideMocks.fetchMyRides.mockResolvedValue({ items: [ride], total: 1 })

@@ -1,8 +1,14 @@
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.models.enums import BookingStatus, RideStatus
+from app.models.booking import Booking
+from app.models.enums import BookingStatus, RideRequestStatus, RideStatus
+from app.models.ride import Ride
+from app.models.ride_request import RideRequest
 from tests.test_matching_api import login, register_and_login
 from tests.test_rides import ride_payload
 
@@ -139,6 +145,12 @@ def test_trips_are_filtered_by_participation(
         ).status_code
         == 404
     )
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride['id']}/complete", headers=csrf_headers
+        ).status_code
+        == 404
+    )
 
     login(client, csrf_headers, "driver@example.com")
     ids = {item["id"] for item in client.get("/api/v1/trips").json()}
@@ -175,12 +187,27 @@ def test_trip_notifications_reach_only_participants(
     login(client, csrf_headers, "driver@example.com")
     client.post(f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers)
     client.post(f"/api/v1/trips/{ride['id']}/complete", headers=csrf_headers)
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride['id']}/complete", headers=csrf_headers
+        ).status_code
+        == 409
+    )
 
     for email in ("driver@example.com", "passenger@example.com"):
         login(client, csrf_headers, email)
-        types = {item["type"] for item in client.get("/api/v1/notifications").json()}
-        assert "trip_started" in types
-        assert "trip_completed" in types
+        types = [
+            item["type"]
+            for item in client.get("/api/v1/notifications").json()
+        ]
+        assert types.count("trip_started") == 1
+        assert types.count("trip_completed") == 1
 
     register_and_login(
         client,
@@ -205,3 +232,264 @@ def test_booking_cancellation_notifies_both_participants(
     assert response.status_code == 200, response.text
     types = {item["type"] for item in client.get("/api/v1/notifications").json()}
     assert "booking_cancelled" in types
+
+
+def test_booking_cannot_be_cancelled_after_trip_starts_or_completes(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+    db_session: Session,
+) -> None:
+    ride = setup_trip(client, csrf_headers)
+    login(client, csrf_headers, "driver@example.com")
+    started = client.post(
+        f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers
+    )
+    assert started.status_code == 200, started.text
+
+    login(client, csrf_headers, "passenger@example.com")
+    after_start = client.post(
+        f"/api/v1/rides/join-requests/{ride['request_id']}/cancel",
+        headers=csrf_headers,
+    )
+    assert after_start.status_code == 409
+    assert "already started" in after_start.json()["detail"].lower()
+
+    login(client, csrf_headers, "driver@example.com")
+    completed = client.post(
+        f"/api/v1/trips/{ride['id']}/complete", headers=csrf_headers
+    )
+    assert completed.status_code == 200, completed.text
+
+    login(client, csrf_headers, "passenger@example.com")
+    after_complete = client.post(
+        f"/api/v1/rides/join-requests/{ride['request_id']}/cancel",
+        headers=csrf_headers,
+    )
+    assert after_complete.status_code == 409
+
+    stored = db_session.get(Ride, uuid.UUID(ride["id"]))
+    assert stored is not None
+    assert stored.status == RideStatus.COMPLETED
+    assert stored.available_seats == 1
+    request = db_session.get(RideRequest, uuid.UUID(ride["request_id"]))
+    assert request is not None
+    assert request.status == RideRequestStatus.APPROVED
+    booking = db_session.scalar(
+        select(Booking).where(Booking.ride_id == uuid.UUID(ride["id"]))
+    )
+    assert booking is not None
+    assert booking.status == BookingStatus.COMPLETED
+
+
+def test_cancelled_booking_is_hidden_from_trip_lifecycle(
+    client: TestClient, csrf_headers: dict[str, str]
+) -> None:
+    ride = setup_trip(client, csrf_headers)
+    login(client, csrf_headers, "passenger@example.com")
+    cancelled = client.post(
+        f"/api/v1/rides/join-requests/{ride['request_id']}/cancel",
+        headers=csrf_headers,
+    )
+    assert cancelled.status_code == 200
+
+    assert client.get("/api/v1/trips").json() == []
+    assert client.get(f"/api/v1/trips/{ride['id']}").status_code == 404
+
+    login(client, csrf_headers, "driver@example.com")
+    assert client.get("/api/v1/trips").json() == []
+    assert client.get(f"/api/v1/trips/{ride['id']}").status_code == 404
+
+
+def test_start_window_rejects_departures_already_in_the_past(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+    db_session: Session,
+) -> None:
+    ride = setup_trip(client, csrf_headers)
+    login(client, csrf_headers, "driver@example.com")
+    stored = db_session.get(Ride, uuid.UUID(ride["id"]))
+    assert stored is not None
+    stored.departure_time = datetime.now(timezone.utc) - timedelta(minutes=45)
+    db_session.commit()
+
+    response = client.post(
+        f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers
+    )
+    assert response.status_code == 409
+    assert "departure window" in response.json()["detail"].lower()
+
+
+def test_trip_requires_a_confirmed_passenger(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+) -> None:
+    register_and_login(
+        client,
+        csrf_headers,
+        email="driver@example.com",
+        username="trip.driver",
+        full_name="Trip Driver",
+    )
+    created = client.post(
+        "/api/v1/rides",
+        json=ride_payload(
+            departure_time=(
+                datetime.now(timezone.utc) + timedelta(minutes=10)
+            ).isoformat()
+        ),
+        headers=csrf_headers,
+    )
+    assert created.status_code == 201, created.text
+    ride_id = created.json()["id"]
+
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride_id}/start", headers=csrf_headers
+        ).status_code
+        == 404
+    )
+
+    register_and_login(
+        client,
+        csrf_headers,
+        email="pending@example.com",
+        username="trip.pending",
+        full_name="Pending Passenger",
+        gender="woman",
+    )
+    request = client.post(
+        "/api/v1/rides/join-requests",
+        json={"ride_id": ride_id, "seats_requested": 1},
+        headers=csrf_headers,
+    )
+    assert request.status_code == 201, request.text
+
+    login(client, csrf_headers, "driver@example.com")
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride_id}/start", headers=csrf_headers
+        ).status_code
+        == 404
+    )
+
+    rejected = client.post(
+        f"/api/v1/rides/join-requests/{request.json()['id']}/reject",
+        headers=csrf_headers,
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride_id}/start", headers=csrf_headers
+        ).status_code
+        == 404
+    )
+
+
+def test_invalid_trip_transitions_are_rejected(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+) -> None:
+    ride = setup_trip(client, csrf_headers)
+    login(client, csrf_headers, "driver@example.com")
+
+    complete_upcoming = client.post(
+        f"/api/v1/trips/{ride['id']}/complete", headers=csrf_headers
+    )
+    assert complete_upcoming.status_code == 409
+    assert "only a started trip" in complete_upcoming.json()["detail"].lower()
+
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride['id']}/complete", headers=csrf_headers
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride['id']}/complete", headers=csrf_headers
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers
+        ).status_code
+        == 409
+    )
+
+
+def test_trip_notifications_exclude_pending_and_rejected_requesters(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+) -> None:
+    ride = setup_trip(client, csrf_headers)
+
+    register_and_login(
+        client,
+        csrf_headers,
+        email="pending@example.com",
+        username="trip.pending",
+        full_name="Pending Passenger",
+        gender="woman",
+    )
+    pending = client.post(
+        "/api/v1/rides/join-requests",
+        json={"ride_id": ride["id"], "seats_requested": 1},
+        headers=csrf_headers,
+    )
+    assert pending.status_code == 201, pending.text
+
+    register_and_login(
+        client,
+        csrf_headers,
+        email="rejected@example.com",
+        username="trip.rejected",
+        full_name="Rejected Passenger",
+        gender="woman",
+    )
+    rejected = client.post(
+        "/api/v1/rides/join-requests",
+        json={"ride_id": ride["id"], "seats_requested": 1},
+        headers=csrf_headers,
+    )
+    assert rejected.status_code == 201, rejected.text
+
+    login(client, csrf_headers, "driver@example.com")
+    decision = client.post(
+        f"/api/v1/rides/join-requests/{rejected.json()['id']}/reject",
+        headers=csrf_headers,
+    )
+    assert decision.status_code == 200, decision.text
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride['id']}/complete", headers=csrf_headers
+        ).status_code
+        == 200
+    )
+
+    for email in ("pending@example.com", "rejected@example.com"):
+        login(client, csrf_headers, email)
+        notifications = client.get("/api/v1/notifications").json()
+        types = [item["type"] for item in notifications]
+        assert "trip_started" not in types
+        assert "trip_completed" not in types
+        assert client.get("/api/v1/trips").json() == []
+        assert client.get(f"/api/v1/trips/{ride['id']}").status_code == 404

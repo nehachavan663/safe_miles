@@ -23,6 +23,7 @@ class BookingRideRead(BaseModel):
     destination_name: str
     departure_time: datetime
     available_seats: int
+    capacity_seats: int
     price_per_seat: Decimal
     vehicle_model: str | None = None
     vehicle_plate: str | None = None

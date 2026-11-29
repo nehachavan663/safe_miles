@@ -19,8 +19,11 @@ export default function DashboardLayout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
+  const visibleNavigation = dashboardNavigation.filter(
+    (item) => !item.adminOnly || user?.role === 'admin',
+  )
 
-  const activeItem = dashboardNavigation.find(
+  const activeItem = visibleNavigation.find(
     (item) => item.available && item.to === location.pathname,
   )
   const pageTitle = activeItem?.label ?? 'Dashboard'
@@ -118,7 +121,7 @@ export default function DashboardLayout() {
 
         <nav className="sidebar-nav" aria-label="Workspace">
           <p className="sidebar-section-label">Workspace</p>
-          <div>{dashboardNavigation.map(renderNavItem)}</div>
+          <div>{visibleNavigation.map(renderNavItem)}</div>
         </nav>
 
         <div className="sidebar-footer">

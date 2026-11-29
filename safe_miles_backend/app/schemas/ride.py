@@ -134,6 +134,7 @@ class RideRead(BaseModel):
     destination_longitude: Decimal
     departure_time: datetime
     available_seats: int
+    capacity_seats: int
     price_per_seat: Decimal
     vehicle_model: str | None
     vehicle_plate: str | None

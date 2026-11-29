@@ -25,10 +25,23 @@ const dashboardMocks = vi.hoisted(() => ({
   markNotificationRead: vi.fn(),
 }))
 
+const rideMocks = vi.hoisted(() => ({
+  createRide: vi.fn(),
+  updateRide: vi.fn(),
+  fetchRides: vi.fn(),
+  fetchMyRides: vi.fn(),
+  fetchRide: vi.fn(),
+  cancelRide: vi.fn(),
+  deleteRide: vi.fn(),
+  hideRide: vi.fn(),
+  fetchRideMatches: vi.fn(),
+}))
+
 vi.mock('../services/auth', () => authMocks)
 vi.mock('../services/trips', () => dashboardMocks)
 vi.mock('../services/bookings', () => dashboardMocks)
 vi.mock('../services/notifications', () => dashboardMocks)
+vi.mock('../services/rides', () => rideMocks)
 
 describe('authentication flows', () => {
   beforeEach(() => {
@@ -44,6 +57,7 @@ describe('authentication flows', () => {
     dashboardMocks.fetchOutgoingRequests.mockResolvedValue([])
     dashboardMocks.fetchMyBookings.mockResolvedValue([])
     dashboardMocks.fetchNotifications.mockResolvedValue([])
+    rideMocks.fetchMyRides.mockResolvedValue({ items: [], total: 0 })
   })
 
   it('registers against the API and redirects to login with a confirmation', async () => {
@@ -218,9 +232,9 @@ describe('authentication flows', () => {
       within(aside as HTMLElement).queryByRole('link', { name: 'My Trips' }),
     ).not.toBeInTheDocument()
     expect(
-      within(aside as HTMLElement)
-        .getByText('Trusted Contacts')
-        .closest('[aria-disabled="true"]'),
-    ).not.toBeNull()
+      within(aside as HTMLElement).getByRole('link', {
+        name: 'Trusted Contacts',
+      }),
+    ).toHaveAttribute('href', '/trusted-contacts')
   })
 })

@@ -81,6 +81,7 @@ export interface Ride {
   destination_longitude: string
   departure_time: string
   available_seats: number
+  capacity_seats?: number
   price_per_seat: string
   vehicle_model: string | null
   vehicle_plate: string | null
@@ -224,6 +225,7 @@ export interface BookingRide {
   destination_name: string
   departure_time: string
   available_seats: number
+  capacity_seats?: number
   price_per_seat: string
   vehicle_model?: string | null
   vehicle_plate?: string | null
@@ -291,6 +293,7 @@ export interface Trip {
   started_at: string | null
   completed_at: string | null
   available_seats: number
+  capacity_seats?: number
   price_per_seat: string
   vehicle_model: string | null
   vehicle_plate: string | null
@@ -310,3 +313,100 @@ export interface AppNotification {
   is_read: boolean
   created_at: string
 }
+
+export interface TrustedContact {
+  id: string
+  name: string
+  phone: string
+  email: string | null
+  relationship: string | null
+  is_primary: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface TrustedContactPayload {
+  name: string
+  phone: string
+  email?: string | null
+  relationship?: string | null
+  is_primary?: boolean
+}
+
+export type TrustedContactUpdate = Partial<TrustedContactPayload>
+
+export interface TripLocation {
+  id: string
+  ride_id: string
+  user_id: string | null
+  latitude: string
+  longitude: string
+  recorded_at: string
+}
+
+export interface EmergencyAlert {
+  id: string
+  user_id: string
+  ride_id: string | null
+  latitude: string | null
+  longitude: string | null
+  message: string | null
+  status: 'active' | 'resolved' | 'false_alarm'
+  triggered_at: string
+  resolved_at: string | null
+}
+
+export interface EmergencyAlertPayload {
+  ride_id?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  message?: string | null
+}
+
+export interface EmergencyAlertResponse {
+  alert: EmergencyAlert
+  in_app_notifications_created: number
+  external_delivery: 'none'
+}
+
+export type EmergencyAlertStatus = 'resolved' | 'false_alarm'
+
+export interface Rating {
+  id: string
+  ride_id: string
+  reviewer_id: string
+  reviewee_id: string
+  rating: number
+  comment: string | null
+  created_at: string
+}
+
+export interface RatingPayload {
+  ride_id: string
+  reviewee_id: string
+  rating: number
+  comment?: string | null
+}
+
+export type SafetyReportStatus = 'open' | 'under_review' | 'resolved' | 'dismissed'
+
+export interface SafetyReport {
+  id: string
+  reporter_id: string
+  reported_user_id: string | null
+  ride_id: string | null
+  category: string
+  description: string
+  status: SafetyReportStatus
+  created_at: string
+  updated_at: string
+}
+
+export interface SafetyReportPayload {
+  reported_user_id?: string | null
+  ride_id?: string | null
+  category: string
+  description: string
+}
+
+export type SafetyReportReviewStatus = 'under_review' | 'resolved' | 'dismissed'

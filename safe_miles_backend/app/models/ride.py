@@ -23,6 +23,9 @@ class Ride(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint(
             "available_seats >= 0", name="ck_rides_available_seats_nonnegative"
         ),
+        CheckConstraint(
+            "capacity_seats >= 1", name="ck_rides_capacity_seats_positive"
+        ),
     )
     driver_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
@@ -41,6 +44,9 @@ class Ride(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         DateTime(timezone=True), nullable=False, index=True
     )
     available_seats: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    capacity_seats: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
     )
     price_per_seat: Mapped[Decimal] = mapped_column(
