@@ -20,10 +20,12 @@ import type { MapSelectionTarget } from '../hooks/useMapLocationPicker'
 import { useRoutePreview } from '../hooks/useRoutePreview'
 import { getApiErrorMessage } from '../services/api'
 import { fetchOutgoingRequests } from '../services/bookings'
-import { fetchRideMatches } from '../services/rides'
+import { fetchRideMatches, fetchRides } from '../services/rides'
 import type {
   JoinRequest,
   JoinRequestStatus,
+  Ride,
+  RideFilters,
   RideMatch,
   RideMatchPayload,
   SelectedLocation,
@@ -57,6 +59,19 @@ function requestStatusesByRide(
   return statuses
 }
 
+function rideFiltersFromPayload(payload: RideMatchPayload): RideFilters {
+  return {
+    origin: payload.pickup_name,
+    destination: payload.destination_name,
+    departure_date: new Date(payload.desired_departure_time)
+      .toISOString()
+      .slice(0, 10),
+    women_only: payload.women_only || undefined,
+    min_available_seats: payload.seats_required,
+    limit: 100,
+  }
+}
+
 const FLEXIBILITY_OPTIONS = [0, 15, 30, 45, 60, 90, 120, 180]
 
 const initialValues: SearchFormValues = {
@@ -73,6 +88,9 @@ export default function FindRide() {
   const womenOnlyEligible = isWomenOnlyEligible(user)
   const [values, setValues] = useState<SearchFormValues>(initialValues)
   const [errors, setErrors] = useState<SearchFormErrors>({})
+  const [availableRides, setAvailableRides] = useState<Ride[]>([])
+  const [hasLoadedRides, setHasLoadedRides] = useState(false)
+  const [isLoadingRides, setIsLoadingRides] = useState(true)
   const [matches, setMatches] = useState<RideMatch[]>([])
   const [totalMatches, setTotalMatches] = useState(0)
   const [candidatesEvaluated, setCandidatesEvaluated] = useState<number | null>(
@@ -86,10 +104,36 @@ export default function FindRide() {
   const [requestStatuses, setRequestStatuses] = useState<
     Record<string, JoinRequestStatus>
   >({})
-  const [selectedMatch, setSelectedMatch] = useState<RideMatch | null>(null)
+  const [selectedMatch, setSelectedMatch] = useState<
+    Ride | RideMatch | null
+  >(null)
   const [confirmation, setConfirmation] = useState('')
   const searchRequestId = useRef(0)
   const searchInFlight = useRef(false)
+  const availableRequestId = useRef(0)
+
+  async function loadAvailableRides() {
+    const requestId = ++availableRequestId.current
+    setIsLoadingRides(true)
+    try {
+      const data = await fetchRides({ min_available_seats: 1, limit: 100 })
+      if (requestId !== availableRequestId.current) return
+      setAvailableRides(data?.items ?? [])
+      setHasLoadedRides(true)
+    } catch (requestError) {
+      if (requestId !== availableRequestId.current) return
+      setAvailableRides([])
+      setHasLoadedRides(true)
+      setError(
+        getApiErrorMessage(
+          requestError,
+          'We could not load available rides. Please try again.',
+        ),
+      )
+    } finally {
+      if (requestId === availableRequestId.current) setIsLoadingRides(false)
+    }
+  }
 
   async function refreshRequestStatuses() {
     try {
@@ -109,6 +153,8 @@ export default function FindRide() {
         setRequestStatuses(requestStatusesByRide(requests))
       })
       .catch(() => undefined)
+
+    void loadAvailableRides()
 
     return () => {
       isActive = false
@@ -255,26 +301,52 @@ export default function FindRide() {
     const requestId = ++searchRequestId.current
 
     try {
-      const data = await fetchRideMatches(result.payload)
+      const [ridesResult, matchesResult] = await Promise.allSettled([
+        fetchRides(rideFiltersFromPayload(result.payload)),
+        fetchRideMatches(result.payload),
+      ])
       if (requestId !== searchRequestId.current) return
-      setMatches(data.matches)
-      setTotalMatches(data.total_matches)
-      setCandidatesEvaluated(data.candidates_evaluated)
-      setSearchNote(data.search.eligibility_note)
-      setHasSearched(true)
-    } catch (requestError) {
-      if (requestId !== searchRequestId.current) return
-      setMatches([])
-      setTotalMatches(0)
-      setCandidatesEvaluated(null)
-      setSearchNote(null)
-      setHasSearched(false)
-      setError(
-        getApiErrorMessage(
-          requestError,
-          'We could not find matching rides. Please try again.',
-        ),
-      )
+      const hasRideResults =
+        ridesResult.status === 'fulfilled' && Boolean(ridesResult.value)
+
+      if (ridesResult.status === 'fulfilled' && ridesResult.value) {
+        setAvailableRides(ridesResult.value.items)
+        setHasLoadedRides(true)
+      }
+
+      if (matchesResult.status === 'fulfilled') {
+        const data = matchesResult.value
+        setMatches(data.matches)
+        setTotalMatches(data.total_matches)
+        setCandidatesEvaluated(data.candidates_evaluated)
+        setSearchNote(data.search.eligibility_note)
+        if (!hasRideResults) {
+          setError('')
+        }
+      } else {
+        setMatches([])
+        setTotalMatches(0)
+        setCandidatesEvaluated(null)
+        setSearchNote(
+          hasRideResults
+            ? 'Ranked matches are unavailable. Eligible rides are shown below.'
+            : null,
+        )
+        if (!hasRideResults) {
+          setHasSearched(false)
+          setError(
+            getApiErrorMessage(
+              matchesResult.reason,
+              'We could not find matching rides. Please try again.',
+            ),
+          )
+        }
+      }
+
+      if (ridesResult.status === 'fulfilled' || matchesResult.status === 'fulfilled') {
+        setError('')
+        setHasSearched(true)
+      }
     } finally {
       searchInFlight.current = false
       setIsLoading(false)
@@ -295,6 +367,7 @@ export default function FindRide() {
     clearResults()
     setConfirmation('')
     setIsLoading(false)
+    void loadAvailableRides()
   }
 
   function handleRequestSubmitted(rideId: string, status: JoinRequestStatus) {
@@ -307,9 +380,14 @@ export default function FindRide() {
     )
   }
 
-  function renderJoinAction(match: RideMatch) {
-    const status = requestStatuses[match.ride_id]
+  function renderJoinAction(ride: Ride | RideMatch) {
+    const rideId = 'ride_id' in ride ? ride.ride_id : ride.id
+    const driverId = 'driver_id' in ride ? ride.driver_id : ride.driver.id
+    const status = requestStatuses[rideId]
 
+    if (driverId === user?.id) {
+      return <span className="badge badge-primary">Your ride</span>
+    }
     if (status === 'pending') {
       return <span className="badge badge-soon">Request pending</span>
     }
@@ -323,13 +401,18 @@ export default function FindRide() {
         className="btn btn-secondary btn-sm"
         onClick={() => {
           setConfirmation('')
-          setSelectedMatch(match)
+          setSelectedMatch(ride)
         }}
       >
         {status ? 'Request again' : 'Request to join'}
       </button>
     )
   }
+
+  const matchedRideIds = new Set(matches.map((match) => match.ride_id))
+  const otherAvailableRides = availableRides.filter(
+    (ride) => !matchedRideIds.has(ride.id),
+  )
 
   return (
     <div>
@@ -341,8 +424,8 @@ export default function FindRide() {
           </span>
           <h1 className="page-title">Browse upcoming rides</h1>
           <p className="page-description">
-            Search by pickup, destination and departure time. Results are ranked
-            by route, time, distance and your preferences.
+            Browse every eligible ride from other accounts, then search by
+            pickup, destination and departure time for ranked matches.
           </p>
         </div>
         <Link to="/rides/offer" className="btn btn-primary">
@@ -527,7 +610,7 @@ export default function FindRide() {
 
       {error ? (
         <div className="u-mt-5">
-          <Alert variant="error" title="Could not load matches">
+          <Alert variant="error" title="Could not load rides">
             {error}
           </Alert>
           <button
@@ -543,7 +626,7 @@ export default function FindRide() {
 
       {searchNote ? (
         <div className="u-mt-5">
-          <Alert variant="info" title="Women-only eligibility">
+          <Alert variant="info" title="Search note">
             {searchNote}
           </Alert>
         </div>
@@ -578,56 +661,91 @@ export default function FindRide() {
               Finding compatible rides…
             </div>
           </div>
-        ) : error ? null : !hasSearched ? (
-          <div className="empty-state">
-            <span className="empty-state-icon">
-              <RouteIcon width={24} height={24} />
-            </span>
-            <h2 className="empty-state-title">Set your trip</h2>
-            <p className="empty-state-description">
-              Choose a pickup, destination and departure time to find rides that
-              fit your route.
-            </p>
-          </div>
-        ) : matches.length === 0 ? (
-          <div className="empty-state">
-            <span className="empty-state-icon">
-              <RouteIcon width={24} height={24} />
-            </span>
-            <h2 className="empty-state-title">No matching rides found</h2>
-            <p className="empty-state-description">
-              Try a wider time flexibility or a nearby pickup and destination,
-              or offer your own ride.
-            </p>
-            <Link to="/rides/offer" className="btn btn-primary">
-              Offer a ride
-            </Link>
+        ) : error ? null : !hasLoadedRides && isLoadingRides ? (
+          <div className="card">
+            <div className="loading-row">
+              <span className="spinner" aria-hidden="true" />
+              Loading available rides…
+            </div>
           </div>
         ) : (
           <>
-            <p className="field-hint">
-              {totalMatches} match{totalMatches === 1 ? '' : 'es'} found
-              {candidatesEvaluated !== null
-                ? ` from ${candidatesEvaluated} candidate ride${candidatesEvaluated === 1 ? '' : 's'}`
-                : ''}
-              .
-            </p>
-            <div className="ride-grid u-mt-3">
-              {matches.map((match) => (
-                <RideCard
-                  key={match.ride_id}
-                  ride={match}
-                  footer={renderJoinAction(match)}
-                />
-              ))}
-            </div>
+            {hasSearched && matches.length > 0 ? (
+              <section>
+                <p className="field-hint">
+                  {totalMatches} match{totalMatches === 1 ? '' : 'es'} found
+                  {candidatesEvaluated !== null
+                    ? ` from ${candidatesEvaluated} candidate ride${candidatesEvaluated === 1 ? '' : 's'}`
+                    : ''}
+                  .
+                </p>
+                <h2 className="section-title u-mt-3">Recommended matches</h2>
+                <div className="ride-grid u-mt-3">
+                  {matches.map((match) => (
+                    <RideCard
+                      key={match.ride_id}
+                      ride={match}
+                      footer={renderJoinAction(match)}
+                    />
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            <section className={hasSearched ? 'u-mt-6' : ''}>
+              <h2 className="section-title">
+                {hasSearched ? 'Other eligible rides' : 'All available rides'}
+              </h2>
+              <p className="field-hint">
+                Upcoming rides from all accounts with at least one seat free.
+                Clear the filters to restore this full list.
+              </p>
+              <div className="ride-grid u-mt-3">
+                {(hasSearched ? otherAvailableRides : availableRides).map(
+                  (ride) => (
+                    <RideCard
+                      key={ride.id}
+                      ride={ride}
+                      footer={renderJoinAction(ride)}
+                    />
+                  ),
+                )}
+              </div>
+              {((hasSearched && otherAvailableRides.length === 0) ||
+                (!hasSearched && availableRides.length === 0)) && matches.length === 0 ? (
+                <div className="empty-state">
+                  <span className="empty-state-icon">
+                    <RouteIcon width={24} height={24} />
+                  </span>
+                  <h2 className="empty-state-title">No rides available yet</h2>
+                  <p className="empty-state-description">
+                    Try clearing your filters, widening your search, or offering
+                    your own ride.
+                  </p>
+                  <Link to="/rides/offer" className="btn btn-primary">
+                    Offer a ride
+                  </Link>
+                </div>
+              ) : null}
+            </section>
+
+            {hasSearched ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm u-mt-4"
+                onClick={handleReset}
+                disabled={isLoading}
+              >
+                Clear filters
+              </button>
+            ) : null}
           </>
         )}
       </div>
 
       {selectedMatch ? (
         <JoinRequestDialog
-          key={selectedMatch.ride_id}
+          key={'ride_id' in selectedMatch ? selectedMatch.ride_id : selectedMatch.id}
           match={selectedMatch}
           onClose={() => setSelectedMatch(null)}
           onSubmitted={handleRequestSubmitted}

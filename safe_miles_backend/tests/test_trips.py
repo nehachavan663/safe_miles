@@ -82,7 +82,8 @@ def test_driver_starts_and_completes_trip_with_participant_updates(
     driver_trips = client.get("/api/v1/trips")
     assert len(driver_trips.json()) == 1
     assert driver_trips.json()[0]["viewer_role"] == "driver"
-    assert driver_trips.json()[0]["vehicle_model"] == "Honda City"
+    assert driver_trips.json()[0]["vehicle_make"] == "Honda"
+    assert driver_trips.json()[0]["vehicle_type"] == "car"
 
     started = client.post(
         f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers

@@ -48,6 +48,24 @@ class VerificationSubmissionStatus(str, enum.Enum):
     REJECTED = "rejected"
 
 
+class DeliveryChannel(str, enum.Enum):
+    SMS = "sms"
+    EMAIL = "email"
+
+
+class DeliveryStatus(str, enum.Enum):
+    PENDING = "pending"
+    QUEUED = "queued"
+    SENDING = "sending"
+    ACCEPTED = "accepted"
+    SENT = "sent"
+    DELIVERED = "delivered"
+    FAILED = "failed"
+    RETRYING = "retrying"
+    UNDELIVERABLE = "undeliverable"
+    CANCELLED = "cancelled"
+
+
 def str_enum(enum_cls: type[enum.Enum], name: str) -> SAEnum:
     """Portable enum column storing the enum's string values."""
     return SAEnum(

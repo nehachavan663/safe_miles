@@ -31,14 +31,36 @@ export const VEHICLE_MAKE_OPTIONS = Object.keys(VEHICLE_MAKES).sort((a, b) =>
   a.localeCompare(b),
 )
 
-export function getVehicleModels(make: string): string[] {
-  return VEHICLE_MAKES[make] ?? []
+export const VEHICLE_TYPES = [
+  { value: 'bike', label: 'Bike' },
+  { value: 'car', label: 'Car' },
+  { value: 'auto', label: 'Auto' },
+  { value: 'taxi', label: 'Taxi' },
+  { value: 'van', label: 'Van' },
+  { value: 'bus', label: 'Bus' },
+  { value: 'other', label: 'Other' },
+] as const
+
+export type VehicleType = (typeof VEHICLE_TYPES)[number]['value']
+
+export function normalizeVehicleMake(value: string): string {
+  return value.trim().replace(/\s+/g, ' ')
 }
 
-export function formatVehicleModel(make: string, model: string): string {
-  return `${make} ${model}`.trim()
+export function isValidVehicleType(value: string): value is VehicleType {
+  return VEHICLE_TYPES.some((option) => option.value === value)
 }
 
-export function isValidVehicleSelection(make: string, model: string): boolean {
-  return Boolean(make) && getVehicleModels(make).includes(model)
+export function vehicleTypeLabel(value: string | null | undefined): string {
+  if (!value) return 'Vehicle'
+  const option = VEHICLE_TYPES.find((item) => item.value === value)
+  return option?.label ?? value
+}
+
+export function formatVehicleDetails(
+  make: string | null | undefined,
+  type: string | null | undefined,
+): string {
+  const parts = [normalizeVehicleMake(make ?? ''), vehicleTypeLabel(type)]
+  return parts.filter(Boolean).join(' · ') || 'Vehicle details not provided'
 }

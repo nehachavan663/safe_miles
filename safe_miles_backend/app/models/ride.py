@@ -52,7 +52,11 @@ class Ride(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     price_per_seat: Mapped[Decimal] = mapped_column(
         Numeric(10, 2), nullable=False, default=0, server_default="0"
     )
-    vehicle_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    vehicle_make: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    vehicle_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    legacy_vehicle_model: Mapped[str | None] = mapped_column(
+        "vehicle_model", String(120), nullable=True
+    )
     vehicle_plate: Mapped[str | None] = mapped_column(String(30), nullable=True)
     women_only: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"

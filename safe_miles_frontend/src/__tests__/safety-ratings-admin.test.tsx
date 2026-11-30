@@ -96,7 +96,8 @@ function makeTrip(status: Trip['status']): Trip {
     completed_at: status === 'completed' ? '2026-11-29T11:00:00Z' : null,
     available_seats: 3,
     price_per_seat: '250.00',
-    vehicle_model: 'Honda City',
+    vehicle_make: 'Honda',
+    vehicle_type: 'car',
     vehicle_plate: 'KA01AB1234',
     women_only: true,
     driver: {

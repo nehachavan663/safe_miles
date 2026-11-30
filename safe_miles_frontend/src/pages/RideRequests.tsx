@@ -10,6 +10,7 @@ import {
   ShieldIcon,
   UsersIcon,
 } from '../components/Icons'
+import { LiveLocationPanel } from '../components/LiveLocationPanel'
 import { getApiErrorMessage } from '../services/api'
 import {
   approveJoinRequest,
@@ -571,10 +572,15 @@ export default function RideRequests() {
                 </div>
               ) : (
                 <div className="request-grid">
-                  {bookings.map((booking) => {
+                  {bookings.map((booking, index) => {
                     const trip = trips.find(
                       (item) => item.id === booking.ride_id,
                     )
+                    // If multiple bookings exist for the same ride, render driver trip controls only once per ride
+                    const isFirstBookingForRide =
+                      bookings.findIndex(
+                        (b) => b.ride_id === booking.ride_id,
+                      ) === index
                     return (
                     <article className="request-card" key={booking.id}>
                       <div className="request-head">
@@ -637,7 +643,8 @@ export default function RideRequests() {
                           </div>
                         ) : null}
                       </dl>
-                      {trip?.viewer_role === 'driver' &&
+                      {isFirstBookingForRide &&
+                      trip?.viewer_role === 'driver' &&
                       trip.status === 'scheduled' ? (
                         <div className="request-actions">
                           <button
@@ -652,7 +659,8 @@ export default function RideRequests() {
                           </button>
                         </div>
                       ) : null}
-                      {trip?.viewer_role === 'driver' &&
+                      {isFirstBookingForRide &&
+                      trip?.viewer_role === 'driver' &&
                       trip.status === 'in_progress' ? (
                         <div className="request-actions">
                           <button
@@ -666,6 +674,11 @@ export default function RideRequests() {
                             Complete trip
                           </button>
                         </div>
+                      ) : null}
+                      {isFirstBookingForRide &&
+                      trip &&
+                      trip.status === 'in_progress' ? (
+                        <LiveLocationPanel trip={trip} />
                       ) : null}
                     </article>
                     )

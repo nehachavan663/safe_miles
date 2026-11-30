@@ -7,6 +7,7 @@ import {
   ArrowRightIcon,
   CalendarIcon,
   PlusCircleIcon,
+  RouteIcon,
   ShieldIcon,
 } from '../components/Icons'
 import { LocationAutocomplete } from '../components/LocationAutocomplete'
@@ -23,6 +24,7 @@ import {
   cancelRide,
   createRide,
   deleteRide,
+  fetchAllRides,
   fetchMyRides,
   hideRide,
   updateRide,
@@ -34,9 +36,9 @@ import { toRideLocationName } from '../utils/location'
 import { isWomenOnlyEligible } from '../utils/womenOnly'
 import {
   VEHICLE_MAKE_OPTIONS,
-  formatVehicleModel,
-  getVehicleModels,
-  isValidVehicleSelection,
+  VEHICLE_TYPES,
+  isValidVehicleType,
+  normalizeVehicleMake,
 } from '../utils/vehicles'
 
 interface OfferFormValues {
@@ -46,7 +48,7 @@ interface OfferFormValues {
   availableSeats: string
   pricePerSeat: string
   vehicleMake: string
-  vehicleModel: string
+  vehicleType: string
   vehiclePlate: string
   womenOnly: boolean
 }
@@ -72,27 +74,6 @@ function toDateTimeLocalValue(isoTimestamp: string): string {
   )
 }
 
-function splitVehicleModel(vehicleModel: string | null): {
-  make: string
-  model: string
-} {
-  if (!vehicleModel) return { make: '', model: '' }
-
-  const makesByLength = [...VEHICLE_MAKE_OPTIONS].sort(
-    (a, b) => b.length - a.length,
-  )
-  for (const make of makesByLength) {
-    if (!vehicleModel.startsWith(`${make} `)) continue
-    const model = vehicleModel.slice(make.length + 1)
-    if (getVehicleModels(make).includes(model)) {
-      return { make, model }
-    }
-  }
-
-  const [firstWord = '', ...rest] = vehicleModel.split(' ')
-  return { make: firstWord, model: rest.join(' ') }
-}
-
 function rideToLocation(
   id: string,
   name: string,
@@ -116,8 +97,6 @@ function rideToLocation(
 }
 
 function rideToFormValues(ride: Ride): OfferFormValues {
-  const { make, model } = splitVehicleModel(ride.vehicle_model)
-
   return {
     pickup: rideToLocation(
       `${ride.id}:origin`,
@@ -134,8 +113,8 @@ function rideToFormValues(ride: Ride): OfferFormValues {
     departureTime: toDateTimeLocalValue(ride.departure_time),
     availableSeats: String(ride.capacity_seats ?? ride.available_seats),
     pricePerSeat: String(ride.price_per_seat),
-    vehicleMake: make,
-    vehicleModel: model,
+    vehicleMake: ride.vehicle_make ?? '',
+    vehicleType: ride.vehicle_type ?? '',
     vehiclePlate: ride.vehicle_plate ?? '',
     womenOnly: ride.women_only,
   }
@@ -164,7 +143,7 @@ const initialValues: OfferFormValues = {
   availableSeats: '3',
   pricePerSeat: '0',
   vehicleMake: '',
-  vehicleModel: '',
+  vehicleType: '',
   vehiclePlate: '',
   womenOnly: true,
 }
@@ -181,8 +160,11 @@ export default function OfferRide() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const publishInFlight = useRef(false)
   const [rides, setRides] = useState<Ride[]>([])
+  const [allRides, setAllRides] = useState<Ride[]>([])
   const [isLoadingRides, setIsLoadingRides] = useState(true)
+  const [isLoadingAllRides, setIsLoadingAllRides] = useState(true)
   const [ridesError, setRidesError] = useState('')
+  const [allRidesError, setAllRidesError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<Ride | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -201,25 +183,36 @@ export default function OfferRide() {
     let cancelled = false
 
     async function load() {
-      try {
-        const data = await fetchMyRides()
-        if (!cancelled) {
-          setRides(sortOwnerRides(data.items))
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setRidesError(
-            getApiErrorMessage(
-              error,
-              'We could not load your offered rides.',
-            ),
-          )
-        }
-      } finally {
-        if (!cancelled) {
-          setIsLoadingRides(false)
-        }
+      const [mineResult, allResult] = await Promise.allSettled([
+        fetchMyRides(),
+        fetchAllRides({ limit: 100 }),
+      ])
+
+      if (cancelled) return
+
+      if (mineResult.status === 'fulfilled' && mineResult.value) {
+        setRides(sortOwnerRides(mineResult.value.items))
+      } else {
+        setRidesError(
+          getApiErrorMessage(
+            mineResult.status === 'rejected' ? mineResult.reason : undefined,
+            'We could not load your offered rides.',
+          ),
+        )
       }
+      setIsLoadingRides(false)
+
+      if (allResult.status === 'fulfilled' && allResult.value) {
+        setAllRides(allResult.value.items)
+      } else {
+        setAllRidesError(
+          getApiErrorMessage(
+            allResult.status === 'rejected' ? allResult.reason : undefined,
+            'We could not load all offered rides.',
+          ),
+        )
+      }
+      setIsLoadingAllRides(false)
     }
 
     void load()
@@ -237,21 +230,6 @@ export default function OfferRide() {
       if (!current[field]) return current
       const next = { ...current }
       delete next[field]
-      return next
-    })
-    setServerError('')
-  }
-
-  function handleMakeChange(make: string) {
-    setValues((current) => ({
-      ...current,
-      vehicleMake: make,
-      vehicleModel: '',
-    }))
-    setErrors((current) => {
-      const next = { ...current }
-      delete next.vehicleMake
-      delete next.vehicleModel
       return next
     })
     setServerError('')
@@ -347,15 +325,12 @@ export default function OfferRide() {
       nextErrors.pricePerSeat = 'Enter a valid price of 0 or more.'
     }
 
-    if (!values.vehicleMake) {
-      nextErrors.vehicleMake = 'Select a vehicle make.'
+    const vehicleMake = normalizeVehicleMake(values.vehicleMake)
+    if (vehicleMake.length < 2) {
+      nextErrors.vehicleMake = 'Enter the vehicle make.'
     }
-    if (!values.vehicleModel) {
-      nextErrors.vehicleModel = 'Select a vehicle model.'
-    } else if (
-      !isValidVehicleSelection(values.vehicleMake, values.vehicleModel)
-    ) {
-      nextErrors.vehicleModel = 'Choose a model for the selected make.'
+    if (!isValidVehicleType(values.vehicleType)) {
+      nextErrors.vehicleType = 'Select a vehicle type.'
     }
 
     if (
@@ -378,10 +353,8 @@ export default function OfferRide() {
         departure_time: new Date(values.departureTime).toISOString(),
         available_seats: seats,
         price_per_seat: price,
-        vehicle_model: formatVehicleModel(
-          values.vehicleMake,
-          values.vehicleModel,
-        ),
+        vehicle_make: vehicleMake,
+        vehicle_type: values.vehicleType,
         vehicle_plate: values.vehiclePlate.trim() || null,
         women_only: womenOnlyEligible && values.womenOnly,
       },
@@ -414,7 +387,7 @@ export default function OfferRide() {
       } else {
         await createRide(result.payload)
         notify(
-          `Your ${result.payload.vehicle_model} ride is now listed.`,
+          `Your ${result.payload.vehicle_make} (${result.payload.vehicle_type}) ride is now listed.`,
           'success',
         )
         cancelMapSelection()
@@ -543,13 +516,11 @@ export default function OfferRide() {
             Offer a Ride
           </span>
           <h1 className="page-title">
-            {editingRideId
-              ? 'Edit your scheduled ride'
-              : 'Publish a women-only ride'}
+            {editingRideId ? 'Edit your scheduled ride' : 'Publish a ride'}
           </h1>
           <p className="page-description">
-            Share your route, departure time and available seats. Every listing
-            is tied to your account.
+            Share your route, vehicle make, vehicle type, departure time and
+            available seats. Every listing is tied to your account.
           </p>
         </div>
         <Link to="/rides" className="btn btn-primary">
@@ -693,20 +664,24 @@ export default function OfferRide() {
                 <label className="field-label" htmlFor="vehicle-make">
                   Vehicle make
                 </label>
-                <select
+                <input
                   id="vehicle-make"
+                  list="vehicle-make-options"
+                  autoComplete="off"
                   className={`field-input${errors.vehicleMake ? ' has-error' : ''}`.trim()}
                   value={values.vehicleMake}
-                  onChange={(event) => handleMakeChange(event.target.value)}
+                  onChange={(event) => setField('vehicleMake', event.target.value)}
+                  placeholder="Honda"
                   disabled={isSubmitting}
-                >
-                  <option value="">Select make</option>
+                />
+                <datalist id="vehicle-make-options">
                   {VEHICLE_MAKE_OPTIONS.map((make) => (
-                    <option key={make} value={make}>
-                      {make}
-                    </option>
+                    <option key={make} value={make} />
                   ))}
-                </select>
+                </datalist>
+                <p className="field-hint">
+                  Choose a suggested make or enter your own.
+                </p>
                 {errors.vehicleMake ? (
                   <p className="field-error">{errors.vehicleMake}</p>
                 ) : null}
@@ -715,27 +690,25 @@ export default function OfferRide() {
 
             <div className="coordinate-grid">
               <div className="field">
-                <label className="field-label" htmlFor="vehicle-model">
-                  Vehicle model
+                <label className="field-label" htmlFor="vehicle-type">
+                  Vehicle type
                 </label>
                 <select
-                  id="vehicle-model"
-                  className={`field-input${errors.vehicleModel ? ' has-error' : ''}`.trim()}
-                  value={values.vehicleModel}
-                  onChange={(event) =>
-                    setField('vehicleModel', event.target.value)
-                  }
-                  disabled={isSubmitting || !values.vehicleMake}
+                  id="vehicle-type"
+                  className={`field-input${errors.vehicleType ? ' has-error' : ''}`.trim()}
+                  value={values.vehicleType}
+                  onChange={(event) => setField('vehicleType', event.target.value)}
+                  disabled={isSubmitting}
                 >
-                  <option value="">Select model</option>
-                  {getVehicleModels(values.vehicleMake).map((model) => (
-                    <option key={model} value={model}>
-                      {model}
+                  <option value="">Select type</option>
+                  {VEHICLE_TYPES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
                     </option>
                   ))}
                 </select>
-                {errors.vehicleModel ? (
-                  <p className="field-error">{errors.vehicleModel}</p>
+                {errors.vehicleType ? (
+                  <p className="field-error">{errors.vehicleType}</p>
                 ) : null}
               </div>
               <div className="field">
@@ -915,6 +888,58 @@ export default function OfferRide() {
           )}
         </section>
       </div>
+
+      <section className="card u-mt-6">
+        <div className="card-header">
+          <div>
+            <h2 className="card-title">All offered rides</h2>
+            <p className="card-description">
+              Upcoming rides published by all Safe Miles accounts. Your own
+              rides are marked below.
+            </p>
+          </div>
+          <RouteIcon width={20} height={20} />
+        </div>
+
+        {allRidesError ? (
+          <div className="u-mt-4">
+            <Alert variant="error">{allRidesError}</Alert>
+          </div>
+        ) : null}
+
+        {isLoadingAllRides ? (
+          <div className="loading-row u-mt-4">
+            <span className="spinner" aria-hidden="true" />
+            Loading all offered rides…
+          </div>
+        ) : allRides.length === 0 ? (
+          <p className="field-hint u-mt-4">
+            No rides have been offered yet.
+          </p>
+        ) : (
+          <div className="ride-list u-mt-4">
+            {allRides.map((ride) => (
+              <RideCard
+                key={ride.id}
+                ride={ride}
+                footer={
+                  <>
+                    {ride.driver_id === user.id ? (
+                      <span className="badge badge-primary">Your ride</span>
+                    ) : null}
+                    <Link
+                      to="/rides"
+                      className="btn btn-secondary btn-sm btn-block"
+                    >
+                      View in Find Ride
+                    </Link>
+                  </>
+                }
+              />
+            ))}
+          </div>
+        )}
+      </section>
 
       {deleteTarget ? (
         <div

@@ -141,12 +141,30 @@ export default function SafetyCenter() {
   }
 
   function parseCoordinates(latitude: string, longitude: string) {
-    if (!latitude.trim() && !longitude.trim()) {
-      return { latitude: null, longitude: null }
+    const trimmedLat = latitude.trim()
+    const trimmedLng = longitude.trim()
+    if (!trimmedLat && !trimmedLng) {
+      return { latitude: null, longitude: null, isValid: true }
+    }
+    if (!trimmedLat || !trimmedLng) {
+      return { latitude: null, longitude: null, isValid: false }
+    }
+    const latNum = Number(trimmedLat)
+    const lngNum = Number(trimmedLng)
+    if (
+      !Number.isFinite(latNum) ||
+      !Number.isFinite(lngNum) ||
+      latNum < -90 ||
+      latNum > 90 ||
+      lngNum < -180 ||
+      lngNum > 180
+    ) {
+      return { latitude: null, longitude: null, isValid: false }
     }
     return {
-      latitude: Number(latitude),
-      longitude: Number(longitude),
+      latitude: latNum,
+      longitude: lngNum,
+      isValid: true,
     }
   }
 
@@ -159,12 +177,11 @@ export default function SafetyCenter() {
         locationValues.longitude,
       )
       if (
+        !coordinates.isValid ||
         coordinates.latitude === null ||
-        coordinates.longitude === null ||
-        !Number.isFinite(coordinates.latitude) ||
-        !Number.isFinite(coordinates.longitude)
+        coordinates.longitude === null
       ) {
-        notify('Enter both latitude and longitude.', 'error')
+        notify('Enter both valid latitude (-90 to 90) and longitude (-180 to 180).', 'error')
         return
       }
       await shareTripLocation(
@@ -191,6 +208,10 @@ export default function SafetyCenter() {
         alertValues.latitude,
         alertValues.longitude,
       )
+      if (!coordinates.isValid) {
+        notify('Enter both valid latitude (-90 to 90) and longitude (-180 to 180), or leave both blank.', 'error')
+        return
+      }
       const response = await createEmergencyAlert({
         ride_id: alertValues.rideId || null,
         latitude: coordinates.latitude,

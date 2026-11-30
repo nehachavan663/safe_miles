@@ -164,7 +164,7 @@ def test_pending_request_data_allows_cancelled_rides_to_be_excluded(
     assert cancelled.status_code == 200, cancelled.text
     incoming = client.get("/api/v1/rides/join-requests/incoming").json()
     assert len(incoming) == 1
-    assert incoming[0]["status"] == "pending"
+    assert incoming[0]["status"] == "cancelled"
     assert incoming[0]["ride"]["status"] == "cancelled"
 
 

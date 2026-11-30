@@ -31,6 +31,7 @@ const rideMocks = vi.hoisted(() => ({
   createRide: vi.fn(),
   fetchRides: vi.fn(),
   fetchMyRides: vi.fn(),
+  fetchAllRides: vi.fn(),
   fetchRide: vi.fn(),
   cancelRide: vi.fn(),
   deleteRide: vi.fn(),
@@ -136,7 +137,8 @@ const match: RideMatch = {
   departure_time: ride.departure_time,
   available_seats: 3,
   price_per_seat: '250.00',
-  vehicle_model: 'Honda City',
+  vehicle_make: 'Honda',
+  vehicle_type: 'car',
   vehicle_plate: 'KA01AB1234',
   women_only: true,
   status: 'scheduled',
@@ -224,6 +226,8 @@ describe('booking and join request flows', () => {
     window.history.pushState({}, '', '/rides')
     authMocks.fetchCurrentUser.mockResolvedValue(testUser)
     rideMocks.fetchMyRides.mockResolvedValue({ items: [], total: 0 })
+    rideMocks.fetchAllRides.mockResolvedValue({ items: [], total: 0 })
+    rideMocks.fetchRides.mockResolvedValue({ items: [], total: 0 })
     rideMocks.fetchRideMatches.mockResolvedValue(matchesResponse)
     bookingMocks.fetchOutgoingRequests.mockResolvedValue([])
     bookingMocks.fetchIncomingRequests.mockResolvedValue([])
@@ -285,7 +289,7 @@ describe('booking and join request flows', () => {
     await user.click(screen.getByRole('link', { name: 'Offer a ride' }))
     expect(
       await screen.findByRole('heading', {
-        name: /publish a women-only ride/i,
+        name: /publish a ride/i,
       }),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Find a ride' })).toHaveAttribute(
@@ -301,7 +305,7 @@ describe('booking and join request flows', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: /publish a women-only ride/i,
+        name: /publish a ride/i,
       }),
     ).toBeInTheDocument()
 
@@ -342,7 +346,8 @@ describe('booking and join request flows', () => {
     })
     expect(dialog).toHaveTextContent('Meera Nair')
     expect(dialog).toHaveTextContent('Indiranagar, Bengaluru')
-    expect(dialog).toHaveTextContent('Honda City')
+    expect(dialog).toHaveTextContent(/Honda/)
+    expect(dialog).toHaveTextContent(/Car/)
     expect(dialog).toHaveTextContent('92% compatibility')
     expect(dialog).toHaveTextContent('Pickup is close to your request.')
 

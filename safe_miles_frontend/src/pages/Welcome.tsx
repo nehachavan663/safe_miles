@@ -16,20 +16,20 @@ import { useAuth } from '../hooks/useAuth'
 
 const features = [
   {
-    icon: UsersIcon,
-    title: 'Women-only ride matching',
-    description:
-      'Match with women drivers and co-travellers travelling in your direction.',
-    badge: 'Coming soon',
-    badgeClass: 'badge-soon',
-  },
-  {
     icon: CarIcon,
     title: 'Women-only ride discovery',
     description:
       'Browse upcoming women-only rides or publish your own journey from your dashboard.',
     badge: 'Available now',
     badgeClass: 'badge-live',
+  },
+  {
+    icon: UsersIcon,
+    title: 'Women-only ride matching',
+    description:
+      'Match with women drivers and co-travellers travelling in your direction.',
+    badge: 'Coming soon',
+    badgeClass: 'badge-soon',
   },
   {
     icon: RouteIcon,

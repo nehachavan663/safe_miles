@@ -1,6 +1,10 @@
 from app.database.base import Base
+from app.models.admin_audit_log import AdminAuditLog
 from app.models.booking import Booking
 from app.models.emergency_alert import EmergencyAlert
+from app.models.emergency_delivery import EmergencyAlertDelivery
+from app.models.emergency_token import EmergencyAccessToken
+from app.models.emergency_webhook_event import EmergencyWebhookEvent
 from app.models.notification import Notification
 from app.models.rating_review import RatingReview
 from app.models.ride import Ride
@@ -13,8 +17,12 @@ from app.models.verification import VerificationSubmission
 
 __all__ = [
     "Base",
+    "AdminAuditLog",
     "Booking",
     "EmergencyAlert",
+    "EmergencyAlertDelivery",
+    "EmergencyAccessToken",
+    "EmergencyWebhookEvent",
     "Notification",
     "RatingReview",
     "Ride",

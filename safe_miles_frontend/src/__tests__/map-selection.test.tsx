@@ -23,6 +23,7 @@ const rideMocks = vi.hoisted(() => ({
   createRide: vi.fn(),
   fetchRides: vi.fn(),
   fetchMyRides: vi.fn(),
+  fetchAllRides: vi.fn(),
   fetchRide: vi.fn(),
   fetchRideMatches: vi.fn(),
   cancelRide: vi.fn(),
@@ -136,7 +137,8 @@ const match: RideMatch = {
   departure_time: '2030-01-01T10:00:00Z',
   available_seats: 3,
   price_per_seat: '250.00',
-  vehicle_model: 'Honda City',
+  vehicle_make: 'Honda',
+  vehicle_type: 'car',
   vehicle_plate: null,
   women_only: true,
   status: 'scheduled',
@@ -190,6 +192,8 @@ describe('Find Ride map selection and matching coordinates', () => {
     authMocks.fetchCurrentUser.mockResolvedValue(testUser)
     rideMocks.fetchRideMatches.mockResolvedValue(matchesResponse)
     rideMocks.fetchMyRides.mockResolvedValue({ items: [], total: 0 })
+    rideMocks.fetchAllRides.mockResolvedValue({ items: [], total: 0 })
+    rideMocks.fetchRides.mockResolvedValue({ items: [], total: 0 })
     bookingMocks.fetchIncomingRequests.mockResolvedValue([])
     bookingMocks.fetchOutgoingRequests.mockResolvedValue([])
     bookingMocks.fetchMyBookings.mockResolvedValue([])
@@ -294,7 +298,8 @@ describe('Find Ride map selection and matching coordinates', () => {
         }),
       ),
     )
-    expect(await screen.findByText('Honda City')).toBeInTheDocument()
+    expect(await screen.findByText(/Honda/)).toBeInTheDocument()
+    expect(screen.getByText(/Car/)).toBeInTheDocument()
   })
 
   it('dragging a destination marker updates only the destination', async () => {

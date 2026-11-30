@@ -4,6 +4,7 @@ import type {
   EmergencyAlertPayload,
   EmergencyAlertResponse,
   EmergencyAlertStatus,
+  LatestTripLocations,
   SafetyReport,
   SafetyReportPayload,
   SafetyReportReviewStatus,
@@ -45,14 +46,25 @@ export async function fetchTripLocations(rideId: string): Promise<TripLocation[]
   return response.data
 }
 
+export async function fetchLatestTripLocations(
+  rideId: string,
+): Promise<LatestTripLocations> {
+  const response = await api.get<LatestTripLocations>(
+    `/trips/${rideId}/locations/latest`,
+  )
+  return response.data
+}
+
 export async function shareTripLocation(
   rideId: string,
   latitude: number,
   longitude: number,
+  accuracy?: number | null,
 ): Promise<TripLocation> {
   const response = await api.post<TripLocation>(`/trips/${rideId}/locations`, {
     latitude,
     longitude,
+    ...(accuracy != null ? { accuracy } : {}),
   })
   return response.data
 }

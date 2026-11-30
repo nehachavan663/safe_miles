@@ -20,6 +20,13 @@ class EmergencyAlert(UUIDPrimaryKeyMixin, Base):
     )
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    location_recorded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    location_accuracy: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(120), nullable=True, index=True, unique=True
+    )
     message: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[EmergencyAlertStatus] = mapped_column(
         str_enum(EmergencyAlertStatus, "emergency_alert_status"),
@@ -38,3 +45,9 @@ class EmergencyAlert(UUIDPrimaryKeyMixin, Base):
 
     user: Mapped["User"] = relationship(back_populates="emergency_alerts")
     ride: Mapped["Ride | None"] = relationship(back_populates="emergency_alerts")
+    deliveries: Mapped[list["EmergencyAlertDelivery"]] = relationship(
+        back_populates="emergency_alert", cascade="all, delete-orphan"
+    )
+    access_tokens: Mapped[list["EmergencyAccessToken"]] = relationship(
+        back_populates="emergency_alert", cascade="all, delete-orphan"
+    )

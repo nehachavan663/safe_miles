@@ -72,7 +72,8 @@ def create_ride(db: Session, driver: User, payload: RideCreate) -> Ride:
         available_seats=payload.available_seats,
         capacity_seats=payload.available_seats,
         price_per_seat=payload.price_per_seat,
-        vehicle_model=payload.vehicle_model,
+        vehicle_make=payload.vehicle_make,
+        vehicle_type=payload.vehicle_type,
         vehicle_plate=payload.vehicle_plate,
         women_only=payload.women_only,
         status=RideStatus.SCHEDULED,
@@ -91,12 +92,15 @@ def list_rides(
     destination: str | None = None,
     departure_date: date | None = None,
     women_only: bool | None = None,
+    min_available_seats: int = 1,
     viewer: User | None = None,
     limit: int = 50,
+    offset: int = 0,
 ) -> list[Ride]:
     query = _ride_query().where(
         Ride.status == RideStatus.SCHEDULED,
         Ride.departure_time > datetime.now(timezone.utc),
+        Ride.available_seats >= min_available_seats,
     )
 
     if exclude_driver_id is not None:
@@ -122,7 +126,11 @@ def list_rides(
             Ride.departure_time >= start, Ride.departure_time <= end
         )
 
-    query = query.order_by(Ride.departure_time.asc()).limit(limit)
+    query = (
+        query.order_by(Ride.departure_time.asc(), Ride.id.asc())
+        .limit(limit)
+        .offset(offset)
+    )
     return list(db.scalars(query).all())
 
 
@@ -249,10 +257,52 @@ def cancel_ride(db: Session, ride: Ride, driver: User) -> Ride:
     if locked.status != RideStatus.SCHEDULED:
         raise InvalidRideStateError("Only scheduled rides can be cancelled.")
 
-    _ensure_ride_has_no_protected_relationships(db, locked)
+    # 1. Collect all affected passenger IDs from active requests and confirmed bookings
+    affected_requests = list(
+        db.scalars(
+            select(RideRequest).where(
+                RideRequest.ride_id == locked.id,
+                RideRequest.status.in_(
+                    [RideRequestStatus.PENDING, RideRequestStatus.APPROVED]
+                ),
+            )
+        ).all()
+    )
+    affected_bookings = list(
+        db.scalars(
+            select(Booking).where(
+                Booking.ride_id == locked.id,
+                Booking.status == BookingStatus.CONFIRMED,
+            )
+        ).all()
+    )
 
+    passenger_ids = {req.passenger_id for req in affected_requests}
+    passenger_ids.update(b.passenger_id for b in affected_bookings)
+
+    # 2. Transition active bookings to CANCELLED
+    for b in affected_bookings:
+        b.status = BookingStatus.CANCELLED
+
+    # 3. Transition active ride requests to CANCELLED
+    for req in affected_requests:
+        req.status = RideRequestStatus.CANCELLED
+
+    # 4. Cancel the ride itself and restore available seats
     locked.status = RideStatus.CANCELLED
-    _notify_ride_cancelled(db, locked)
+    locked.available_seats = locked.capacity_seats
+
+    # 5. Notify driver and all affected passengers
+    all_recipients = [locked.driver_id, *passenger_ids]
+    notify_many(
+        db,
+        all_recipients,
+        "ride_cancelled",
+        "Ride cancelled",
+        f"The ride from {locked.origin_name} to {locked.destination_name} was cancelled by the driver.",
+        str(locked.id),
+    )
+
     db.commit()
     db.refresh(locked)
     return get_ride(db, locked.id)

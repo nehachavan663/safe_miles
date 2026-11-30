@@ -70,7 +70,9 @@ def list_rides_endpoint(
     destination: Annotated[str | None, Query(max_length=255)] = None,
     departure_date: Annotated[date | None, Query()] = None,
     women_only: Annotated[bool | None, Query()] = None,
+    min_available_seats: Annotated[int, Query(ge=1, le=8)] = 1,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> RideList:
     items = list_rides(
         db,
@@ -79,8 +81,10 @@ def list_rides_endpoint(
         destination=destination,
         departure_date=departure_date,
         women_only=women_only,
+        min_available_seats=min_available_seats,
         viewer=current_user,
         limit=limit,
+        offset=offset,
     )
     return RideList(
         items=[RideRead.model_validate(item) for item in items],
@@ -99,6 +103,39 @@ def list_my_rides_endpoint(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> RideList:
     items = list_driver_rides(db, current_user.id, limit=limit)
+    return RideList(
+        items=[RideRead.model_validate(item) for item in items],
+        total=len(items),
+    )
+
+
+@router.get(
+    "/all",
+    response_model=RideList,
+    summary="List eligible rides offered by all users",
+)
+def list_all_rides_endpoint(
+    current_user: CurrentUser,
+    db: DbSession,
+    origin: Annotated[str | None, Query(max_length=255)] = None,
+    destination: Annotated[str | None, Query(max_length=255)] = None,
+    departure_date: Annotated[date | None, Query()] = None,
+    women_only: Annotated[bool | None, Query()] = None,
+    min_available_seats: Annotated[int, Query(ge=1, le=8)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> RideList:
+    items = list_rides(
+        db,
+        origin=origin,
+        destination=destination,
+        departure_date=departure_date,
+        women_only=women_only,
+        min_available_seats=min_available_seats,
+        viewer=current_user,
+        limit=limit,
+        offset=offset,
+    )
     return RideList(
         items=[RideRead.model_validate(item) for item in items],
         total=len(items),

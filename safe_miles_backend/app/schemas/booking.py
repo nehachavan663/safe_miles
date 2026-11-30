@@ -25,7 +25,8 @@ class BookingRideRead(BaseModel):
     available_seats: int
     capacity_seats: int
     price_per_seat: Decimal
-    vehicle_model: str | None = None
+    vehicle_make: str | None = None
+    vehicle_type: str | None = None
     vehicle_plate: str | None = None
     women_only: bool
     status: str

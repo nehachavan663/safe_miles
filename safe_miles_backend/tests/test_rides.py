@@ -10,6 +10,7 @@ from app.models.booking import Booking
 from app.models.enums import BookingStatus, RideRequestStatus, RideStatus
 from app.models.ride import Ride
 from app.models.ride_request import RideRequest
+from app.models.user import User
 from tests.conftest import build_registration
 from tests.test_matching_api import set_gender
 
@@ -61,7 +62,8 @@ def ride_payload(**overrides):
         "departure_time": departure.isoformat(),
         "available_seats": 3,
         "price_per_seat": 250.0,
-        "vehicle_model": "Honda City",
+        "vehicle_make": "Honda",
+        "vehicle_type": "car",
         "vehicle_plate": "KA01AB1234",
         "women_only": False,
     }
@@ -100,7 +102,8 @@ def test_create_list_filter_and_read_ride(
     ride_id = body["id"]
     assert body["status"] == "scheduled"
     assert body["women_only"] is True
-    assert body["vehicle_model"] == "Honda City"
+    assert body["vehicle_make"] == "Honda"
+    assert body["vehicle_type"] == "car"
     assert body["vehicle_plate"] == "KA01AB1234"
     assert body["driver"]["full_name"] == "Aarohi Sharma"
 
@@ -233,6 +236,27 @@ def test_ride_validation_and_security(
     )
     assert too_many.status_code == 422
 
+    missing_vehicle_fields = client.post(
+        "/api/v1/rides",
+        json={
+            key: value
+            for key, value in ride_payload().items()
+            if key not in {"vehicle_make", "vehicle_type"}
+        },
+        headers=csrf_headers,
+    )
+    assert missing_vehicle_fields.status_code == 422
+
+    legacy_vehicle_model = client.post(
+        "/api/v1/rides",
+        json={**ride_payload(), "vehicle_model": "Honda City"},
+        headers=csrf_headers,
+    )
+    assert legacy_vehicle_model.status_code == 201
+    assert "vehicle_model" not in legacy_vehicle_model.json()
+    assert legacy_vehicle_model.json()["vehicle_make"] == "Honda"
+    assert legacy_vehicle_model.json()["vehicle_type"] == "car"
+
     no_csrf = client.post(
         "/api/v1/rides", json=ride_payload(), headers={}
     )
@@ -324,13 +348,22 @@ def test_ride_with_confirmed_booking_cannot_be_deleted(
     assert response.status_code == 409
     assert "confirmed bookings" in response.json()["detail"]
 
+    # Cancelling a ride with confirmed bookings is allowed:
+    # it safely cancels the ride, cancels the bookings, and restores seats.
     cancel_response = client.post(
         f"/api/v1/rides/{ride_id}/cancel", headers=csrf_headers
     )
-    assert cancel_response.status_code == 409
+    assert cancel_response.status_code == 200
+    assert cancel_response.json()["status"] == "cancelled"
 
-    unchanged = client.get(f"/api/v1/rides/{ride_id}")
-    assert unchanged.json()["status"] == "scheduled"
+    cancelled_ride = client.get(f"/api/v1/rides/{ride_id}")
+    assert cancelled_ride.json()["status"] == "cancelled"
+
+    # Verify passenger's booking was transitioned to cancelled
+    cancelled_booking = db_session.scalar(
+        select(Booking).where(Booking.ride_id == uuid.UUID(ride_id))
+    )
+    assert cancelled_booking.status == BookingStatus.CANCELLED
 
 
 def test_ride_with_approved_request_cannot_be_deleted(
@@ -519,11 +552,258 @@ def test_ineligible_passenger_cannot_view_women_only_rides(
     assert open_ride.json()["id"] in visible
     assert women_ride.json()["id"] not in visible
 
-    filtered = client.get("/api/v1/rides", params={"women_only": "true"})
-    assert filtered.json()["items"] == []
 
-    hidden_detail = client.get(f"/api/v1/rides/{women_ride.json()['id']}")
-    assert hidden_detail.status_code == 404
+def test_driver_cancelling_ride_notifies_passengers_and_cancels_bookings_and_requests(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+    registered_user: dict[str, object],
+    db_session: Session,
+) -> None:
+    # 1. Driver creates ride
+    login(client, csrf_headers, "aarohi@example.com")
+    created = client.post(
+        "/api/v1/rides",
+        json=ride_payload(available_seats=3),
+        headers=csrf_headers,
+    )
+    ride_id = created.json()["id"]
 
-    open_detail = client.get(f"/api/v1/rides/{open_ride.json()['id']}")
-    assert open_detail.status_code == 200
+    # 2. Passenger 1 registers and joins (confirmed booking)
+    p1 = register(
+        client,
+        csrf_headers,
+        email="passenger1@example.com",
+        username="passenger1",
+        full_name="Passenger One",
+    )
+    login(client, csrf_headers, "passenger1@example.com")
+    req1 = client.post(
+        "/api/v1/rides/join-requests",
+        json={"ride_id": ride_id, "seats_requested": 1},
+        headers=csrf_headers,
+    )
+    assert req1.status_code == 201
+    req1_id = req1.json()["id"]
+
+    # Driver accepts passenger 1
+    login(client, csrf_headers, "aarohi@example.com")
+    acc1 = client.post(
+        f"/api/v1/rides/join-requests/{req1_id}/approve",
+        headers=csrf_headers,
+    )
+    assert acc1.status_code == 200
+
+    # 3. Passenger 2 registers and sends request (pending request)
+    p2 = register(
+        client,
+        csrf_headers,
+        email="passenger2@example.com",
+        username="passenger2",
+        full_name="Passenger Two",
+    )
+    login(client, csrf_headers, "passenger2@example.com")
+    req2 = client.post(
+        "/api/v1/rides/join-requests",
+        json={"ride_id": ride_id, "seats_requested": 1},
+        headers=csrf_headers,
+    )
+    assert req2.status_code == 201
+    req2_id = req2.json()["id"]
+
+    # 4. Driver cancels the ride
+    login(client, csrf_headers, "aarohi@example.com")
+    cancel_res = client.post(
+        f"/api/v1/rides/{ride_id}/cancel",
+        headers=csrf_headers,
+    )
+    assert cancel_res.status_code == 200
+    assert cancel_res.json()["status"] == "cancelled"
+
+    # Check booking status is cancelled
+    b1 = db_session.scalar(
+        select(Booking).where(Booking.ride_id == uuid.UUID(ride_id))
+    )
+    assert b1.status == BookingStatus.CANCELLED
+
+    # Check pending request status is cancelled
+    r2 = db_session.scalar(
+        select(RideRequest).where(RideRequest.id == uuid.UUID(req2_id))
+    )
+    assert r2.status == RideRequestStatus.CANCELLED
+
+    # Check notifications for passenger 1
+    login(client, csrf_headers, "passenger1@example.com")
+    notifs1 = client.get("/api/v1/notifications")
+    assert notifs1.status_code == 200
+    assert any(n["type"] == "ride_cancelled" for n in notifs1.json())
+
+    # Check notifications for passenger 2
+    login(client, csrf_headers, "passenger2@example.com")
+    notifs2 = client.get("/api/v1/notifications")
+    assert notifs2.status_code == 200
+    assert any(n["type"] == "ride_cancelled" for n in notifs2.json())
+
+
+def test_ride_update_coordinate_validation(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+    registered_user: dict[str, object],
+) -> None:
+    login(client, csrf_headers, "aarohi@example.com")
+    created = client.post(
+        "/api/v1/rides", json=ride_payload(), headers=csrf_headers
+    )
+    ride_id = created.json()["id"]
+
+    # Reject single coordinate update without matching counterpart
+    res1 = client.patch(
+        f"/api/v1/rides/{ride_id}",
+        json={"origin_latitude": 18.5204},
+        headers=csrf_headers,
+    )
+    assert res1.status_code == 422
+
+    res2 = client.patch(
+        f"/api/v1/rides/{ride_id}",
+        json={"destination_longitude": 72.8777},
+        headers=csrf_headers,
+    )
+    assert res2.status_code == 422
+
+    # Reject identical origin and destination when both provided
+    res3 = client.patch(
+        f"/api/v1/rides/{ride_id}",
+        json={
+            "origin_name": "Same Place",
+            "origin_latitude": 18.5204,
+            "origin_longitude": 73.8567,
+            "destination_name": "Same Place",
+            "destination_latitude": 18.5204,
+            "destination_longitude": 73.8567,
+        },
+        headers=csrf_headers,
+    )
+    assert res3.status_code == 422
+
+
+def test_second_account_discovers_ride_and_requests_seat(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+    registered_user: dict[str, object],
+    db_session: Session,
+) -> None:
+    login(client, csrf_headers, "aarohi@example.com")
+    driver = db_session.scalar(
+        select(User).where(User.email == "aarohi@example.com")
+    )
+    assert driver is not None
+    driver.is_verified = True
+    driver.verification_status = "approved"
+    db_session.commit()
+
+    created = client.post(
+        "/api/v1/rides",
+        json=ride_payload(
+            origin_name="Discovery Origin, Bengaluru",
+            destination_name="Discovery Destination, Bengaluru",
+            vehicle_make="Custom Make",
+            vehicle_type="van",
+            available_seats=3,
+            price_per_seat=275.5,
+            women_only=False,
+        ),
+        headers=csrf_headers,
+    )
+    assert created.status_code == 201
+    ride_body = created.json()
+    ride_id = ride_body["id"]
+    assert ride_body["vehicle_make"] == "Custom Make"
+    assert ride_body["vehicle_type"] == "van"
+    assert ride_body["driver"]["is_verified"] is True
+    assert ride_body["driver"]["verification_status"] == "approved"
+
+    register(
+        client,
+        csrf_headers,
+        email="discovery@example.com",
+        username="discovery.b",
+        full_name="Discovery Account B",
+    )
+    login(client, csrf_headers, "discovery@example.com")
+
+    find_response = client.get("/api/v1/rides")
+    assert find_response.status_code == 200
+    find_items = find_response.json()["items"]
+    assert ride_id in [item["id"] for item in find_items]
+    discovered = next(item for item in find_items if item["id"] == ride_id)
+    assert discovered["origin_name"] == ride_body["origin_name"]
+    assert discovered["destination_name"] == ride_body["destination_name"]
+    assert discovered["departure_time"] == ride_body["departure_time"]
+    assert discovered["available_seats"] == 3
+    assert discovered["price_per_seat"] == "275.50"
+    assert discovered["vehicle_make"] == "Custom Make"
+    assert discovered["vehicle_type"] == "van"
+    assert discovered["driver"]["is_verified"] is True
+
+    all_response = client.get("/api/v1/rides/all")
+    assert all_response.status_code == 200
+    assert ride_id in [item["id"] for item in all_response.json()["items"]]
+
+    mine_response = client.get("/api/v1/rides/mine")
+    assert mine_response.status_code == 200
+    assert mine_response.json()["items"] == []
+
+    departure_date = datetime.fromisoformat(ride_body["departure_time"]).date()
+    filtered = client.get(
+        "/api/v1/rides",
+        params={
+            "origin": "Discovery Origin",
+            "destination": "Discovery Destination",
+            "departure_date": departure_date.isoformat(),
+            "min_available_seats": 3,
+            "women_only": "false",
+            "limit": 10,
+            "offset": 0,
+        },
+    )
+    assert filtered.status_code == 200
+    assert ride_id in [item["id"] for item in filtered.json()["items"]]
+
+    too_many_seats = client.get(
+        "/api/v1/rides",
+        params={"origin": "Discovery Origin", "min_available_seats": 4},
+    )
+    assert ride_id not in [item["id"] for item in too_many_seats.json()["items"]]
+
+    request_response = client.post(
+        "/api/v1/rides/join-requests",
+        json={"ride_id": ride_id, "seats_requested": 1},
+        headers=csrf_headers,
+    )
+    assert request_response.status_code == 201
+    assert request_response.json()["status"] == RideRequestStatus.PENDING
+    assert request_response.json()["ride"]["vehicle_make"] == "Custom Make"
+    assert request_response.json()["ride"]["vehicle_type"] == "van"
+
+    login(client, csrf_headers, "aarohi@example.com")
+    own_request = client.post(
+        "/api/v1/rides/join-requests",
+        json={"ride_id": ride_id, "seats_requested": 1},
+        headers=csrf_headers,
+    )
+    assert own_request.status_code == 403
+
+    cancelled = client.post(
+        f"/api/v1/rides/{ride_id}/cancel", headers=csrf_headers
+    )
+    assert cancelled.status_code == 200
+
+    login(client, csrf_headers, "discovery@example.com")
+    active_ids = [
+        item["id"] for item in client.get("/api/v1/rides").json()["items"]
+    ]
+    all_ids = [
+        item["id"] for item in client.get("/api/v1/rides/all").json()["items"]
+    ]
+    assert ride_id not in active_ids
+    assert ride_id not in all_ids

@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.models.enums import EmergencyAlertStatus, SafetyReportStatus
+from app.models.enums import DeliveryChannel, DeliveryStatus, EmergencyAlertStatus, SafetyReportStatus
 from app.schemas.user import normalize_full_name, normalize_phone
 
 
@@ -107,6 +107,8 @@ class TripLocationCreate(BaseModel):
 
     latitude: Decimal = Field(ge=-90, le=90, decimal_places=6)
     longitude: Decimal = Field(ge=-180, le=180, decimal_places=6)
+    # GPS accuracy in metres from the browser Geolocation API (optional)
+    accuracy: Decimal | None = Field(default=None, ge=0, le=100000, decimal_places=2)
 
 
 class TripLocationRead(BaseModel):
@@ -117,7 +119,16 @@ class TripLocationRead(BaseModel):
     user_id: uuid.UUID | None
     latitude: Decimal
     longitude: Decimal
+    accuracy: Decimal | None = None
     recorded_at: datetime
+
+
+class LatestTripLocationsRead(BaseModel):
+    """Latest location for each sharing participant in an ongoing trip."""
+
+    locations: list[TripLocationRead]
+    # UUIDs of participants who are authorized but have not shared a location yet
+    pending_user_ids: list[uuid.UUID]
 
 
 class EmergencyAlertCreate(BaseModel):
@@ -147,16 +158,102 @@ class EmergencyAlertRead(BaseModel):
     ride_id: uuid.UUID | None
     latitude: Decimal | None
     longitude: Decimal | None
+    location_recorded_at: datetime | None = None
+    location_accuracy: Decimal | None = None
     message: str | None
     status: EmergencyAlertStatus
     triggered_at: datetime
     resolved_at: datetime | None
 
 
+def mask_recipient(value: str, channel: DeliveryChannel) -> str:
+    if channel == DeliveryChannel.EMAIL:
+        local, separator, domain = value.partition("@")
+        if not separator:
+            return "***"
+        prefix = local[:1] if local else "*"
+        return f"{prefix}***@{domain}"
+    digits = "".join(character for character in value if character.isdigit())
+    if len(digits) <= 4:
+        return "***"
+    return f"+***{digits[-4:]}"
+
+
+class EmergencyDeliveryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    emergency_alert_id: uuid.UUID
+    trusted_contact_id: uuid.UUID | None
+    contact_name: str | None = None
+    channel: DeliveryChannel
+    recipient: str
+    provider: str
+    status: DeliveryStatus
+    attempt_count: int
+    last_attempt_at: datetime | None
+    next_retry_at: datetime | None
+    delivered_at: datetime | None
+    failed_at: datetime | None
+    failure_code: str | None
+    failure_reason: str | None
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def from_delivery(cls, delivery: object) -> "EmergencyDeliveryRead":
+        model = cls.model_validate(delivery)
+        return model.model_copy(
+            update={"recipient": mask_recipient(model.recipient, model.channel)}
+        )
+
+
 class EmergencyAlertResponse(BaseModel):
     alert: EmergencyAlertRead
     in_app_notifications_created: int
-    external_delivery: Literal["none"] = "none"
+    external_delivery: Literal["none", "unavailable", "queued", "disabled", "failed"]
+    deliveries: list[EmergencyDeliveryRead] = Field(default_factory=list)
+    location_available: bool = False
+    location_note: str | None = None
+
+
+class EmergencyAccessRead(BaseModel):
+    alert_id: uuid.UUID
+    alert_status: EmergencyAlertStatus
+    display_name: str
+    latitude: Decimal | None
+    longitude: Decimal | None
+    location_recorded_at: datetime | None
+    location_accuracy: Decimal | None
+    is_stale: bool
+    location_note: str | None
+    expires_at: datetime
+
+
+class AdminDeliveryCounts(BaseModel):
+    sms: int = 0
+    email: int = 0
+    pending: int = 0
+    accepted: int = 0
+    confirmed: int = 0
+    failed: int = 0
+    retrying: int = 0
+
+
+class AdminEmergencyAlertRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    alert: EmergencyAlertRead
+    display_name: str
+    location_available: bool
+    resolution_status: EmergencyAlertStatus
+    counts: AdminDeliveryCounts
+    active_tokens: int
+
+
+class AdminRetryResult(BaseModel):
+    requeued: int
+    skipped: int
 
 
 class EmergencyAlertResolution(BaseModel):

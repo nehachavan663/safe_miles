@@ -30,6 +30,7 @@ const rideMocks = vi.hoisted(() => ({
   updateRide: vi.fn(),
   fetchRides: vi.fn(),
   fetchMyRides: vi.fn(),
+  fetchAllRides: vi.fn(),
   fetchRide: vi.fn(),
   cancelRide: vi.fn(),
   deleteRide: vi.fn(),

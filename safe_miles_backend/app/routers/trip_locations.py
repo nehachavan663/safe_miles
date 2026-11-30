@@ -6,11 +6,12 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import CurrentUser, MutationUser
 from app.database.connection import get_db
-from app.schemas.safety import TripLocationCreate, TripLocationRead
+from app.schemas.safety import LatestTripLocationsRead, TripLocationCreate, TripLocationRead
 from app.services.trip_location_service import (
     TripLocationForbiddenError,
     TripLocationStateError,
     create_location,
+    get_latest_locations,
     list_locations,
 )
 
@@ -33,6 +34,25 @@ def list_trip_locations(
             status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found."
         ) from exc
     return [TripLocationRead.model_validate(item) for item in items]
+
+
+@router.get("/{ride_id}/locations/latest", response_model=LatestTripLocationsRead)
+def get_latest_trip_locations(
+    ride_id: uuid.UUID,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> LatestTripLocationsRead:
+    """Return the most recent location for each authorized participant.
+
+    Only participants (driver + confirmed passengers) may access this endpoint.
+    """
+    try:
+        result = get_latest_locations(db, current_user, ride_id)
+    except TripLocationForbiddenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found."
+        ) from exc
+    return result
 
 
 @router.post(

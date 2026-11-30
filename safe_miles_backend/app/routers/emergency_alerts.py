@@ -1,13 +1,17 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import CurrentUser, MutationUser
+from app.core.rate_limit import RateLimitExceeded, enforce_rate_limit
 from app.database.connection import get_db
+from app.models.emergency_delivery import EmergencyAlertDelivery
 from app.schemas.safety import (
     EmergencyAlertCreate,
+    EmergencyDeliveryRead,
     EmergencyAlertRead,
     EmergencyAlertResolution,
     EmergencyAlertResponse,
@@ -32,12 +36,32 @@ DbSession = Annotated[Session, Depends(get_db)]
     status_code=status.HTTP_201_CREATED,
 )
 def create_emergency_alert(
+    request: Request,
     payload: EmergencyAlertCreate,
     current_user: MutationUser,
     db: DbSession,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> EmergencyAlertResponse:
     try:
-        alert, count = create_alert(db, current_user, payload)
+        enforce_rate_limit(f"sos:{current_user.id}:{request.client.host if request.client else 'unknown'}")
+    except RateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many emergency alerts. Try again shortly.",
+        ) from exc
+    if idempotency_key and len(idempotency_key) > 120:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid idempotency key."
+        )
+    try:
+        (
+            alert,
+            count,
+            deliveries,
+            external_state,
+            location_available,
+            location_note,
+        ) = create_alert(db, current_user, payload, idempotency_key=idempotency_key)
     except EmergencyAlertForbiddenError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found."
@@ -49,7 +73,10 @@ def create_emergency_alert(
     return EmergencyAlertResponse(
         alert=EmergencyAlertRead.model_validate(alert),
         in_app_notifications_created=count,
-        external_delivery="none",
+        external_delivery=external_state,
+        deliveries=[EmergencyDeliveryRead.from_delivery(item) for item in deliveries],
+        location_available=location_available,
+        location_note=location_note,
     )
 
 

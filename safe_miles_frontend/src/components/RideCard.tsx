@@ -9,6 +9,7 @@ import {
 } from './Icons'
 import type { Ride, RideMatch } from '../types'
 import { formatCurrency, formatDateTime } from '../utils/format'
+import { formatVehicleDetails } from '../utils/vehicles'
 
 function rideStatusClass(status: string): string {
   if (status === 'scheduled') return 'badge badge-live'
@@ -50,7 +51,7 @@ export function RideCard({
       </p>
       <p className="ride-meta">
         <MapPinIcon width={14} height={14} />
-        {ride.vehicle_model ?? 'Vehicle details not provided'}
+        {formatVehicleDetails(ride.vehicle_make, ride.vehicle_type)}
         {ride.vehicle_plate ? ` · ${ride.vehicle_plate}` : ''}
       </p>
 
@@ -67,6 +68,9 @@ export function RideCard({
 
       <p className="ride-driver">
         Offered by <strong>{ride.driver.full_name}</strong>
+        {ride.driver.is_verified ? (
+          <span className="badge badge-live">Verified</span>
+        ) : null}
       </p>
 
       {match ? (

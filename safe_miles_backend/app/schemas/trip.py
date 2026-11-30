@@ -35,7 +35,8 @@ class TripRead(BaseModel):
     available_seats: int
     capacity_seats: int
     price_per_seat: Decimal
-    vehicle_model: str | None
+    vehicle_make: str | None
+    vehicle_type: str | None
     vehicle_plate: str | None
     women_only: bool
     driver: RideDriverRead

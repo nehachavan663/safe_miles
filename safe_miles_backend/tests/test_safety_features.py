@@ -302,3 +302,164 @@ def test_safety_reports_are_reviewable_only_by_admins(
         headers=csrf_headers,
     )
     assert missing.status_code == 404
+
+
+def test_trusted_contact_validation_and_editing(
+    client: TestClient, csrf_headers: dict[str, str]
+) -> None:
+    register_and_login(
+        client,
+        csrf_headers,
+        email="contact_edit_user@example.com",
+        username="contact.edit",
+        full_name="Contact Edit User",
+    )
+
+    # Invalid email rejected
+    invalid_email = client.post(
+        "/api/v1/trusted-contacts",
+        json={
+            "name": "Priya Singh",
+            "phone": "+91 98765 11111",
+            "email": "not-an-email",
+        },
+        headers=csrf_headers,
+    )
+    assert invalid_email.status_code == 422
+
+    # Invalid phone rejected
+    invalid_phone = client.post(
+        "/api/v1/trusted-contacts",
+        json={
+            "name": "Priya Singh",
+            "phone": "abc",
+        },
+        headers=csrf_headers,
+    )
+    assert invalid_phone.status_code == 422
+
+    # Valid creation with email
+    created = client.post(
+        "/api/v1/trusted-contacts",
+        json={
+            "name": "Priya Singh",
+            "phone": "+91 98765 11111",
+            "email": "priya@example.com",
+            "relationship": "Friend",
+            "is_primary": True,
+        },
+        headers=csrf_headers,
+    )
+    assert created.status_code == 201
+    contact_id = created.json()["id"]
+    assert created.json()["email"] == "priya@example.com"
+    assert created.json()["is_primary"] is True
+
+    # Update contact email and name
+    updated = client.put(
+        f"/api/v1/trusted-contacts/{contact_id}",
+        json={
+            "name": "Priya Sharma",
+            "email": "priya.new@example.com",
+            "phone": "+91 98765 22222",
+        },
+        headers=csrf_headers,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Priya Sharma"
+    assert updated.json()["email"] == "priya.new@example.com"
+    assert updated.json()["phone"] == "+919876522222"
+
+
+def test_live_gps_location_validation_and_lifecycle(
+    client: TestClient, csrf_headers: dict[str, str]
+) -> None:
+    ride = setup_trip(client, csrf_headers)
+    ride_id = ride["id"]
+
+    # 1. Coordinate validation (422)
+    login(client, csrf_headers, "driver@example.com")
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride_id}/start", headers=csrf_headers
+        ).status_code
+        == 200
+    )
+
+    # Invalid latitude
+    bad_lat = client.post(
+        f"/api/v1/trips/{ride_id}/locations",
+        json={"latitude": 95.0, "longitude": 77.0},
+        headers=csrf_headers,
+    )
+    assert bad_lat.status_code == 422
+
+    # Invalid longitude
+    bad_lng = client.post(
+        f"/api/v1/trips/{ride_id}/locations",
+        json={"latitude": 12.0, "longitude": 185.0},
+        headers=csrf_headers,
+    )
+    assert bad_lng.status_code == 422
+
+    # Missing coordinate
+    missing_coord = client.post(
+        f"/api/v1/trips/{ride_id}/locations",
+        json={"latitude": 12.0},
+        headers=csrf_headers,
+    )
+    assert missing_coord.status_code == 422
+
+    # 2. Valid location with accuracy accepted
+    valid_loc = client.post(
+        f"/api/v1/trips/{ride_id}/locations",
+        json={"latitude": 12.9716, "longitude": 77.5946, "accuracy": 15.5},
+        headers=csrf_headers,
+    )
+    assert valid_loc.status_code == 201
+
+    # 3. Latest locations endpoint
+    latest_resp = client.get(f"/api/v1/trips/{ride_id}/locations/latest")
+    assert latest_resp.status_code == 200
+    latest_data = latest_resp.json()
+    assert len(latest_data["locations"]) == 1
+    assert latest_data["locations"][0]["latitude"] == "12.971600"
+    # Passenger has not shared a location yet, so passenger id is in pending_user_ids
+    assert len(latest_data["pending_user_ids"]) == 1
+
+    # Passenger shares location
+    login(client, csrf_headers, "passenger@example.com")
+    p_loc = client.post(
+        f"/api/v1/trips/{ride_id}/locations",
+        json={"latitude": 12.9352, "longitude": 77.6245},
+        headers=csrf_headers,
+    )
+    assert p_loc.status_code == 201
+
+    latest_resp2 = client.get(f"/api/v1/trips/{ride_id}/locations/latest")
+    assert latest_resp2.status_code == 200
+    assert len(latest_resp2.json()["locations"]) == 2
+    assert len(latest_resp2.json()["pending_user_ids"]) == 0
+
+    # 4. Outsider cannot access latest locations (404)
+    register_outside_user(client, csrf_headers)
+    assert (
+        client.get(f"/api/v1/trips/{ride_id}/locations/latest").status_code
+        == 404
+    )
+
+    # 5. After trip completion, location updates are rejected (409)
+    login(client, csrf_headers, "driver@example.com")
+    assert (
+        client.post(
+            f"/api/v1/trips/{ride_id}/complete", headers=csrf_headers
+        ).status_code
+        == 200
+    )
+
+    post_complete = client.post(
+        f"/api/v1/trips/{ride_id}/locations",
+        json={"latitude": 12.9716, "longitude": 77.5946},
+        headers=csrf_headers,
+    )
+    assert post_complete.status_code == 409

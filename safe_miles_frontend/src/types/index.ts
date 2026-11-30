@@ -68,6 +68,8 @@ export interface RideDriver {
   id: string
   full_name: string
   username: string
+  is_verified?: boolean
+  verification_status?: string
 }
 
 export interface Ride {
@@ -83,7 +85,8 @@ export interface Ride {
   available_seats: number
   capacity_seats?: number
   price_per_seat: string
-  vehicle_model: string | null
+  vehicle_make: string | null
+  vehicle_type: string | null
   vehicle_plate: string | null
   women_only: boolean
   status: string
@@ -106,7 +109,8 @@ export interface CreateRidePayload {
   departure_time: string
   available_seats: number
   price_per_seat: number
-  vehicle_model?: string | null
+  vehicle_make: string
+  vehicle_type: string
   vehicle_plate?: string | null
   women_only: boolean
 }
@@ -118,6 +122,9 @@ export interface RideFilters {
   destination?: string
   departure_date?: string
   women_only?: boolean
+  min_available_seats?: number
+  limit?: number
+  offset?: number
 }
 
 export type LocationSource = 'search' | 'map'
@@ -181,7 +188,8 @@ export interface RideMatch {
   departure_time: string
   available_seats: number
   price_per_seat: string
-  vehicle_model: string | null
+  vehicle_make: string | null
+  vehicle_type: string | null
   vehicle_plate: string | null
   women_only: boolean
   status: string
@@ -227,7 +235,8 @@ export interface BookingRide {
   available_seats: number
   capacity_seats?: number
   price_per_seat: string
-  vehicle_model?: string | null
+  vehicle_make?: string | null
+  vehicle_type?: string | null
   vehicle_plate?: string | null
   women_only: boolean
   status: string
@@ -295,7 +304,8 @@ export interface Trip {
   available_seats: number
   capacity_seats?: number
   price_per_seat: string
-  vehicle_model: string | null
+  vehicle_make: string | null
+  vehicle_type: string | null
   vehicle_plate: string | null
   women_only: boolean
   driver: RideDriver
@@ -341,7 +351,20 @@ export interface TripLocation {
   user_id: string | null
   latitude: string
   longitude: string
+  accuracy: string | null
   recorded_at: string
+}
+
+export interface LatestTripLocations {
+  locations: TripLocation[]
+  /** UUIDs of participants who have not yet shared a location */
+  pending_user_ids: string[]
+}
+
+export interface TripLocationPayload {
+  latitude: number
+  longitude: number
+  accuracy?: number | null
 }
 
 export interface EmergencyAlert {

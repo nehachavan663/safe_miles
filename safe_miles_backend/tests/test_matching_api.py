@@ -120,7 +120,8 @@ def ride_payload(
         "departure_time": departure_time.isoformat(),
         "available_seats": available_seats,
         "price_per_seat": 250.0,
-        "vehicle_model": "Honda City",
+        "vehicle_make": "Honda",
+        "vehicle_type": "car",
         "vehicle_plate": "KA01AB1234",
         "women_only": women_only,
     }
@@ -230,6 +231,8 @@ def test_authenticated_passenger_receives_ranked_matches_with_explanations(
         "id": best["driver"]["id"],
         "full_name": "Driver One",
         "username": "driver.one",
+        "is_verified": False,
+        "verification_status": "not_started",
     }
     assert "email" not in best["driver"]
     assert "phone" not in best["driver"]

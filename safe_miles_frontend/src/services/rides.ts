@@ -27,6 +27,13 @@ export async function fetchRides(filters: RideFilters = {}): Promise<RideList> {
   return response.data
 }
 
+export async function fetchAllRides(
+  filters: RideFilters = {},
+): Promise<RideList> {
+  const response = await api.get<RideList>('/rides/all', { params: filters })
+  return response.data
+}
+
 export async function fetchRideMatches(
   payload: RideMatchPayload,
 ): Promise<RideMatchesResponse> {

@@ -11,15 +11,16 @@ import {
 } from './Icons'
 import { getApiErrorMessage } from '../services/api'
 import { createJoinRequest } from '../services/bookings'
-import type { JoinRequestStatus, RideMatch } from '../types'
+import type { JoinRequestStatus, Ride, RideMatch } from '../types'
 import { formatCurrency, formatDateTime } from '../utils/format'
+import { formatVehicleDetails } from '../utils/vehicles'
 
 export function JoinRequestDialog({
   match,
   onClose,
   onSubmitted,
 }: {
-  match: RideMatch
+  match: Ride | RideMatch
   onClose: () => void
   onSubmitted: (rideId: string, status: JoinRequestStatus) => void
 }) {
@@ -36,6 +37,8 @@ export function JoinRequestDialog({
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [isSubmitting, onClose])
 
+  const rideId = 'ride_id' in match ? match.ride_id : match.id
+  const scoreDetails = 'compatibility_score' in match ? match : null
   const seatLimit = Math.min(8, Math.max(1, match.available_seats))
   const seatOptions = Array.from({ length: seatLimit }, (_, index) => index + 1)
 
@@ -49,10 +52,10 @@ export function JoinRequestDialog({
 
     try {
       const request = await createJoinRequest({
-        ride_id: match.ride_id,
+        ride_id: rideId,
         seats_requested: Number(seats),
       })
-      onSubmitted(match.ride_id, request.status)
+      onSubmitted(rideId, request.status)
     } catch (requestError) {
       setError(
         getApiErrorMessage(
@@ -104,26 +107,30 @@ export function JoinRequestDialog({
           </p>
           <p className="ride-meta">
             <MapPinIcon width={14} height={14} />
-            {match.vehicle_model ?? 'Vehicle details not provided'}
+            {formatVehicleDetails(match.vehicle_make, match.vehicle_type)}
             {match.vehicle_plate ? ` · ${match.vehicle_plate}` : ''}
           </p>
-          <div className="ride-match-summary">
-            <p className="ride-match-score">
-              <SparklesIcon width={14} height={14} />
-              {Math.round(match.compatibility_score)}% compatibility
-            </p>
-            <ul>
-              {match.explanations.slice(0, 3).map((explanation, index) => (
-                <li key={`${match.ride_id}-${index}`}>{explanation}</li>
-              ))}
-            </ul>
-          </div>
-          <p className="field-hint">
-            Route {Math.round(match.route_compatibility_score)} · Time{' '}
-            {Math.round(match.time_compatibility_score)} · Proximity{' '}
-            {Math.round(match.proximity_score)} · Preferences{' '}
-            {Math.round(match.preference_score)}
-          </p>
+          {scoreDetails ? (
+            <>
+              <div className="ride-match-summary">
+                <p className="ride-match-score">
+                  <SparklesIcon width={14} height={14} />
+                  {Math.round(scoreDetails.compatibility_score)}% compatibility
+                </p>
+                <ul>
+                  {scoreDetails.explanations.slice(0, 3).map((explanation, index) => (
+                    <li key={`${rideId}-${index}`}>{explanation}</li>
+                  ))}
+                </ul>
+              </div>
+              <p className="field-hint">
+                Route {Math.round(scoreDetails.route_compatibility_score)} · Time{' '}
+                {Math.round(scoreDetails.time_compatibility_score)} · Proximity{' '}
+                {Math.round(scoreDetails.proximity_score)} · Preferences{' '}
+                {Math.round(scoreDetails.preference_score)}
+              </p>
+            </>
+          ) : null}
         </div>
 
         <form className="u-mt-4" onSubmit={(event) => void handleSubmit(event)}>

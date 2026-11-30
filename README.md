@@ -9,11 +9,12 @@ and women-only eligibility. Passengers can request seats on a ride, drivers can
 approve or reject incoming requests, and the resulting bookings keep available
 seat counts consistent. Both sides can review requests and bookings, with
 persistent notifications for booking and trip events. Drivers can start and
-complete trips; both participants see upcoming, active, completed and cancelled
-journeys in My Trips and a shared trip-details view. The frontend includes OSM
+complete trips; participants can manage and track active, upcoming and completed
+journeys in Ride Requests and the Safety Center. The frontend includes OSM
 location search with independent pickup/destination map pins, a vehicle
-make/model selector, a Leaflet map picker and ranked match results. Live
-tracking, trusted contacts, the notification center and SOS are still planned.
+make/model selector, a Leaflet map picker and ranked match results. In-app SOS
+alerts, emergency contact management and trip location sharing are supported in
+the Safety Center.
 
 ## Stack
 

@@ -30,6 +30,7 @@ import {
   getInitials,
 } from '../utils/format'
 import type { IconComponent } from '../utils/navigation'
+import { formatVehicleDetails } from '../utils/vehicles'
 
 const tripStatusLabels: Record<Trip['status'], string> = {
   scheduled: 'Upcoming',
@@ -43,8 +44,6 @@ const bookingStatusLabels: Record<Booking['status'], string> = {
   cancelled: 'Cancelled',
   completed: 'Completed',
 }
-
-const currentDateLabel = formatDate(new Date().toISOString())
 
 function isFuture(value: string): boolean {
   const time = new Date(value).getTime()
@@ -265,7 +264,10 @@ function JourneyCard({ trip }: { trip: Trip }) {
       <div className="dashboard-meta-grid">
         <Meta label="Departure" value={formatDateTime(trip.departure_time)} />
         <Meta label={isDriver ? 'Passengers' : 'Driver'} value={tripParty(trip)} />
-        <Meta label="Vehicle" value={trip.vehicle_model ?? '—'} />
+        <Meta
+          label="Vehicle"
+          value={formatVehicleDetails(trip.vehicle_make, trip.vehicle_type)}
+        />
         <Meta label="Price per seat" value={formatCurrency(trip.price_per_seat)} />
         <Meta label="Seats" value={`${tripSeats(trip)} booked`} />
         <Meta label="Booking" value={tripBookingStatus(trip)} />
@@ -314,7 +316,10 @@ function OngoingTripCard({ trip }: { trip: Trip }) {
           value={formatDateTime(trip.started_at ?? trip.departure_time)}
         />
         <Meta label={isDriver ? 'Passengers' : 'Driver'} value={tripParty(trip)} />
-        <Meta label="Vehicle" value={trip.vehicle_model ?? '—'} />
+        <Meta
+          label="Vehicle"
+          value={formatVehicleDetails(trip.vehicle_make, trip.vehicle_type)}
+        />
         <Meta label="Seats" value={`${tripSeats(trip)} booked`} />
       </div>
 
@@ -340,6 +345,7 @@ export default function Dashboard() {
   }
 
   const firstName = getFirstName(user.full_name)
+  const currentDateLabel = formatDate(new Date().toISOString())
   const trips = data.trips.data ?? []
   const bookings = data.bookings.data ?? []
   const incomingRequests = data.incomingRequests.data ?? []
@@ -531,7 +537,7 @@ export default function Dashboard() {
             label="Rides offered"
             value={offeredRidesUpcoming.length}
             hint="Scheduled rides"
-            to="/rides/requests"
+            to="/rides/offer"
             icon={CarIcon}
             isLoading={data.offeredRides.isLoading}
             error={data.offeredRides.error}

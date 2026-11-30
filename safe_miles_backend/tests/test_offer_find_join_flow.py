@@ -94,7 +94,8 @@ def test_two_accounts_offer_find_request_and_driver_decision_flow(
     assert approved_match["driver"]["username"] == "driver.e2e"
     assert approved_match["origin_name"] == PICKUP_NAME
     assert approved_match["destination_name"] == DESTINATION_NAME
-    assert approved_match["vehicle_model"] == "Honda City"
+    assert approved_match["vehicle_make"] == "Honda"
+    assert approved_match["vehicle_type"] == "car"
     assert approved_match["women_only"] is True
     assert approved_match["available_seats"] == 3
     assert 0 <= approved_match["compatibility_score"] <= 100

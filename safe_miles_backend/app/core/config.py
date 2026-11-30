@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -43,6 +44,33 @@ class Settings(BaseSettings):
     MATCHING_WEIGHT_PREFERENCE: float = 0.10
 
     TRIP_START_WINDOW_MINUTES: int = 30
+
+    SOS_DELIVERY_MODE: Literal["disabled", "mock", "sandbox", "live"] = "disabled"
+    SOS_SMS_PROVIDER: Literal["msg91", "mock"] = "msg91"
+    SOS_EMAIL_PROVIDER: Literal["resend", "mock"] = "resend"
+    SOS_SMS_ENABLED: bool = False
+    SOS_EMAIL_ENABLED: bool = False
+    SOS_HTTP_TIMEOUT_SECONDS: float = 5.0
+    SOS_RATE_LIMIT_PER_MINUTE: int = 30
+    SOS_LOCATION_STALE_MINUTES: int = 10
+
+    MSG91_AUTH_KEY: str | None = None
+    MSG91_SENDER_ID: str | None = None
+    MSG91_TEMPLATE_ID: str | None = None
+
+    RESEND_API_KEY: str | None = None
+    RESEND_FROM_EMAIL: str | None = None
+    RESEND_WEBHOOK_SECRET: str | None = None
+
+    EMERGENCY_PORTAL_BASE_URL: str = "http://localhost:5173"
+    EMERGENCY_TOKEN_EXPIRE_HOURS: int = 1
+
+    SOS_WEBHOOK_SECRET: str | None = None
+
+    SOS_DELIVERY_MAX_ATTEMPTS: int = 3
+    SOS_DELIVERY_RETRY_BASE_SECONDS: int = 30
+    SOS_DELIVERY_RETRY_MAX_SECONDS: int = 600
+    SOS_DELIVERY_RETRY_INTERVAL_SECONDS: int = 30
 
     @property
     def cors_origins(self) -> list[str]:

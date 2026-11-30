@@ -12,6 +12,26 @@ from pydantic import (
 
 from app.models.enums import RideStatus
 
+VEHICLE_TYPES = frozenset(
+    {"bike", "car", "auto", "taxi", "van", "bus", "other"}
+)
+
+
+def normalize_vehicle_make(value: str) -> str:
+    normalized = " ".join(value.split())
+    if len(normalized) < 2:
+        raise ValueError("Enter a valid vehicle make.")
+    if len(normalized) > 120:
+        raise ValueError("Vehicle make must be at most 120 characters.")
+    return normalized
+
+
+def normalize_vehicle_type(value: str) -> str:
+    normalized = " ".join(value.split()).casefold()
+    if normalized not in VEHICLE_TYPES:
+        raise ValueError("Choose a supported vehicle type.")
+    return normalized
+
 
 class RideDriverRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -19,6 +39,8 @@ class RideDriverRead(BaseModel):
     id: uuid.UUID
     full_name: str
     username: str
+    is_verified: bool = False
+    verification_status: str = "not_started"
 
 
 class RideCreate(BaseModel):
@@ -31,7 +53,8 @@ class RideCreate(BaseModel):
     departure_time: datetime
     available_seats: int = Field(ge=1, le=8)
     price_per_seat: Decimal = Field(ge=0, le=10000, decimal_places=2)
-    vehicle_model: str | None = Field(default=None, max_length=120)
+    vehicle_make: str = Field(min_length=2, max_length=120)
+    vehicle_type: str = Field(max_length=32)
     vehicle_plate: str | None = Field(default=None, max_length=30)
     women_only: bool = True
 
@@ -43,7 +66,17 @@ class RideCreate(BaseModel):
             raise ValueError("Enter a valid place name.")
         return normalized
 
-    @field_validator("vehicle_model", "vehicle_plate")
+    @field_validator("vehicle_make")
+    @classmethod
+    def validate_vehicle_make(cls, value: str) -> str:
+        return normalize_vehicle_make(value)
+
+    @field_validator("vehicle_type")
+    @classmethod
+    def validate_vehicle_type(cls, value: str) -> str:
+        return normalize_vehicle_type(value)
+
+    @field_validator("vehicle_plate")
     @classmethod
     def normalize_optional_text(cls, value: str | None) -> str | None:
         if value is None:
@@ -78,7 +111,9 @@ class RideUpdate(BaseModel):
     destination_name: str | None = Field(
         default=None, min_length=2, max_length=255
     )
-    destination_latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    destination_latitude: Decimal | None = Field(
+        default=None, ge=-90, le=90
+    )
     destination_longitude: Decimal | None = Field(
         default=None, ge=-180, le=180
     )
@@ -87,7 +122,8 @@ class RideUpdate(BaseModel):
     price_per_seat: Decimal | None = Field(
         default=None, ge=0, le=10000, decimal_places=2
     )
-    vehicle_model: str | None = Field(default=None, max_length=120)
+    vehicle_make: str | None = Field(default=None, max_length=120)
+    vehicle_type: str | None = Field(default=None, max_length=32)
     vehicle_plate: str | None = Field(default=None, max_length=30)
     women_only: bool | None = None
 
@@ -112,13 +148,55 @@ class RideUpdate(BaseModel):
             raise ValueError("Enter a valid place name.")
         return normalized
 
-    @field_validator("vehicle_model", "vehicle_plate")
+    @field_validator("vehicle_make")
+    @classmethod
+    def validate_vehicle_make(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_vehicle_make(value)
+
+    @field_validator("vehicle_type")
+    @classmethod
+    def validate_vehicle_type(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_vehicle_type(value)
+
+    @field_validator("vehicle_plate")
     @classmethod
     def normalize_optional_text(cls, value: str | None) -> str | None:
         if value is None:
             return None
         normalized = " ".join(value.split())
         return normalized or None
+
+    @model_validator(mode="after")
+    def validate_route(self) -> "RideUpdate":
+        origin_coords = (self.origin_latitude, self.origin_longitude)
+        has_orig_coords = any(c is not None for c in origin_coords)
+        if has_orig_coords and not all(c is not None for c in origin_coords):
+            raise ValueError(
+                "Both origin latitude and longitude must be provided together."
+            )
+
+        dest_coords = (self.destination_latitude, self.destination_longitude)
+        has_dest_coords = any(c is not None for c in dest_coords)
+        if has_dest_coords and not all(c is not None for c in dest_coords):
+            raise ValueError(
+                "Both destination latitude and longitude must be provided together."
+            )
+
+        if (
+            self.origin_name is not None
+            and self.destination_name is not None
+            and self.origin_name.casefold() == self.destination_name.casefold()
+            and self.origin_latitude is not None
+            and self.destination_latitude is not None
+            and self.origin_latitude == self.destination_latitude
+            and self.origin_longitude == self.destination_longitude
+        ):
+            raise ValueError("Origin and destination must be different.")
+        return self
 
 
 class RideRead(BaseModel):
@@ -136,7 +214,8 @@ class RideRead(BaseModel):
     available_seats: int
     capacity_seats: int
     price_per_seat: Decimal
-    vehicle_model: str | None
+    vehicle_make: str | None
+    vehicle_type: str | None
     vehicle_plate: str | None
     women_only: bool
     status: RideStatus
