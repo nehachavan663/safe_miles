@@ -6,22 +6,22 @@
 
 # Test info
 
-- Name: final-audit.spec.ts >> final audit >> women-only scenarios: registration, restricted, missing gender recovery, admin, direct API 403
-- Location: e2e/final-audit.spec.ts:136:3
+- Name: women-only-access.spec.ts >> existing ineligible accounts are redirected and blocked by the API
+- Location: e2e/women-only-access.spec.ts:64:1
 
 # Error details
 
 ```
-Error: expect(page).toHaveURL(expected) failed
+Error: expect(locator).toBeVisible() failed
 
-Expected pattern: /\/restricted$/
-Received string:  "http://127.0.0.1:5173/rides"
+Locator: getByRole('heading', { name: 'Access is restricted' })
+Expected: visible
 Timeout: 20000ms
+Error: element(s) not found
 
 Call log:
-  - Expect "toHaveURL" with timeout 20000ms
-    42 × locator resolved to <html lang="en" data-theme="light">…</html>
-       - unexpected value "http://127.0.0.1:5173/rides"
+  - Expect "toBeVisible" getByRole('heading', { name: 'Access is restricted' }) with timeout 20000ms
+  - waiting for getByRole('heading', { name: 'Access is restricted' })
 
 ```
 
@@ -52,23 +52,25 @@ Call log:
     - link "Ratings":
       - /url: /ratings
     - text: Settings Coming soon
-  - text: AW
-  - paragraph: Audit wg
-  - paragraph: "@wg60630882405"
+  - text: E1
+  - paragraph: Eligible Rider 1433527
+  - paragraph: "@eligible.to.ineligible1433527"
   - button "Sign out"
 - banner:
-  - paragraph: Find a Ride
-  - paragraph: Welcome back, Audit
+  - paragraph: Offer a Ride
+  - paragraph: Welcome back, Eligible
   - button "Switch to dark mode"
-  - link "AW Audit":
+  - link "E1 Eligible":
     - /url: /profile
   - button "Sign out"
 - main:
-  - text: Find a Ride
-  - heading "Browse upcoming rides" [level=1]
-  - paragraph: Browse every eligible ride from other accounts, then search by pickup, destination and departure time for ranked matches.
-  - link "Offer a ride":
-    - /url: /rides/offer
+  - text: Offer a Ride
+  - heading "Publish a ride" [level=1]
+  - paragraph: Share your route, vehicle make, vehicle type, departure time and available seats. Every listing is tied to your account.
+  - link "Find a ride":
+    - /url: /rides
+  - heading "Ride details" [level=2]
+  - paragraph: Search for places or pin them on the map. Location names and coordinates are saved together.
   - text: Pickup location
   - combobox "Pickup location"
   - paragraph: Search for an area, landmark or address, or pin it on the map.
@@ -89,92 +91,133 @@ Call log:
     - /url: https://www.openstreetmap.org/copyright
   - text: contributors
   - paragraph: Map data © OpenStreetMap contributors. Place search is provided by Photon. Route previews are provided by OSRM.
-  - text: Departure date and time
-  - textbox "Departure date and time"
-  - text: Time flexibility
-  - combobox "Time flexibility":
-    - option "Exact time"
-    - option "± 15 minutes"
-    - option "± 30 minutes" [selected]
-    - option "± 45 minutes"
-    - option "± 60 minutes"
-    - option "± 90 minutes"
-    - option "± 120 minutes"
-    - option "± 180 minutes"
-  - text: Seats required
-  - spinbutton "Seats required": "1"
-  - checkbox "Women-only rides only"
-  - text: Women-only rides only
-  - button "Reset"
-  - button "Search rides"
-  - heading "All Available Rides" [level=2]
-  - paragraph: Upcoming rides from all accounts with at least one seat free.
-  - article:
-    - text: Women only scheduled
-    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
-    - paragraph: Nov 30, 2026, 11:34 PM
-    - paragraph: Toyota · Van · Ed1086011
-    - strong: "3"
-    - text: seats available ₹320.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Test D Driver d1086011
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
-    - paragraph: Nov 30, 2026, 11:43 PM
-    - paragraph: Toyota · Van · Ed1611349
-    - strong: "3"
-    - text: seats available ₹320.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Test D Driver d1611349
-    - button "Request to join"
+  - text: Departure
+  - textbox "Departure"
+  - text: Available seats
+  - spinbutton "Available seats": "3"
+  - text: Price per seat (INR)
+  - spinbutton "Price per seat (INR)": "0"
+  - text: Vehicle make
+  - combobox "Vehicle make"
+  - paragraph: Choose a suggested make or enter your own.
+  - text: Vehicle type
+  - combobox "Vehicle type":
+    - option "Select type" [selected]
+    - option "Bike"
+    - option "Car"
+    - option "Auto"
+    - option "Taxi"
+    - option "Van"
+    - option "Bus"
+    - option "Other"
+  - text: Vehicle plate
+  - textbox "Vehicle plate":
+    - /placeholder: KA01AB1234
+  - checkbox "Women-only ride" [checked]
+  - text: Women-only ride
+  - paragraph: You can remove a scheduled ride from active listings at any time.
+  - button "Publish ride"
+  - heading "Your offered rides" [level=2]
+  - paragraph: Upcoming and past rides published from this account.
+  - paragraph: You have not published a ride yet.
+  - heading "All offered rides" [level=2]
+  - paragraph: Upcoming rides published by all Safe Miles accounts. Your own rides are marked below.
   - article:
     - text: Open ride scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
-    - paragraph: Nov 30, 2026, 11:46 PM
-    - paragraph: Honda · Car · Dd5369559
+    - paragraph: Dec 1, 2026, 5:03 PM
+    - paragraph: Honda · Car · Dd7595875
     - strong: "1"
     - text: seat available ₹250.00 / seat
     - paragraph:
       - text: Offered by
-      - strong: Test D Driver d5369559
-    - button "Request to join"
+      - strong: Test D Driver d7595875
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Open ride scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
+    - paragraph: Dec 1, 2026, 5:07 PM
+    - paragraph: Honda · Car · Dd7854823
+    - strong: "1"
+    - text: seat available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: Test D Driver d7854823
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Open ride scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
+    - paragraph: Dec 1, 2026, 5:24 PM
+    - paragraph: Honda · Car · Dd8858599
+    - strong: "1"
+    - text: seat available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: Test D Driver d8858599
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Open ride scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
+    - paragraph: Dec 1, 2026, 5:46 PM
+    - paragraph: Honda · Car · Dd0194388
+    - strong: "1"
+    - text: seat available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: Test D Driver d0194388
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
-    - paragraph: Dec 1, 2026, 12:46 AM
-    - paragraph: Toyota · Van · Ed5369559
+    - paragraph: Dec 1, 2026, 6:03 PM
+    - paragraph: Toyota · Van · Ed7595875
     - strong: "3"
     - text: seats available ₹320.00 / seat
     - paragraph:
       - text: Offered by
-      - strong: Test D Driver d5369559
-    - button "Request to join"
+      - strong: Test D Driver d7595875
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
-    - text: Open ride scheduled
-    - heading "Concurrency Origin Concurrency Destination" [level=3]
-    - paragraph: Dec 1, 2026, 11:44 AM
-    - paragraph: Other
-    - strong: "1"
-    - text: seat available ₹25.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Concurrency Driver
-    - button "Request to join"
-  - article:
-    - text: Open ride scheduled
-    - heading "Concurrency Origin Concurrency Destination" [level=3]
-    - paragraph: Dec 1, 2026, 11:44 AM
-    - paragraph: Other
+    - text: Women only scheduled
+    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
+    - paragraph: Dec 1, 2026, 6:07 PM
+    - paragraph: Toyota · Van · Ed7854823
     - strong: "3"
-    - text: seats available ₹25.00 / seat
+    - text: seats available ₹320.00 / seat
     - paragraph:
       - text: Offered by
-      - strong: Concurrency Driver
-    - button "Request to join"
+      - strong: Test D Driver d7854823
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
+    - paragraph: Dec 1, 2026, 6:24 PM
+    - paragraph: Toyota · Van · Ed8858599
+    - strong: "3"
+    - text: seats available ₹320.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: Test D Driver d8858599
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
+    - paragraph: Dec 1, 2026, 6:46 PM
+    - paragraph: Toyota · Van · Ed0194388
+    - strong: "3"
+    - text: seats available ₹320.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: Test D Driver d0194388
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Kengeri, Bengaluru, Karnataka Bangalore University, Nayandahalli, Bangalore South, Karnataka" [level=3]
@@ -185,7 +228,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: neha
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Open ride scheduled
     - heading "Kengeri, Bengaluru, Karnataka RV College of Architecture | RVCA, Banashankari 6th Stage - 4th Block, Bangalore South, Karnataka" [level=3]
@@ -196,7 +240,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: sanvi
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -207,7 +252,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 76064847
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -218,7 +264,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -229,7 +276,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 76009171
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -240,7 +288,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 76350894
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -251,7 +300,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -262,7 +312,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 52086984
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -273,7 +324,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 76009171
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -284,7 +336,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 51934905
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -295,7 +348,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 52036478
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -306,7 +360,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 52086984
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -317,7 +372,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 76037570
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -328,7 +384,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 76350894
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -339,7 +396,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -350,7 +408,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -361,7 +420,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 52036478
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -372,7 +432,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 76037570
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -383,7 +444,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -394,7 +456,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 76064847
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -405,7 +468,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser 51934905
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Sri Lakshmi Devi Ward, Bangalore South, Karnataka" [level=3]
@@ -416,7 +480,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver Browser
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -427,7 +492,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w1159680
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -438,7 +504,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 62128455
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -449,7 +516,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w3236381
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -460,7 +528,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w9125201
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -471,7 +540,20 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 47696334
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 15, 2031, 12:00 PM
+    - paragraph: Honda · Car · Ww8908171
+    - strong: "3"
+    - text: seats available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: Eligibility Driver w8908171
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -482,7 +564,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w8957223
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -493,7 +576,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w4915992
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -504,7 +588,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w1660143
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -515,7 +600,20 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 61734483
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 15, 2031, 12:00 PM
+    - paragraph: Honda · Car · A17781800
+    - strong: "2"
+    - text: seats available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: User A E2E 17781800
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -526,7 +624,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 50968708
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -537,7 +636,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver E2E 44101533
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -548,7 +648,20 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 62776097
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 15, 2031, 12:00 PM
+    - paragraph: Honda · Car · A20120426
+    - strong: "2"
+    - text: seats available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: User A E2E 20120426
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -559,7 +672,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w8835664
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -570,7 +684,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 48126469
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -581,7 +696,20 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 49695188
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 15, 2031, 12:00 PM
+    - paragraph: Honda · Car · Ww0244543
+    - strong: "3"
+    - text: seats available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: Eligibility Driver w0244543
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -592,7 +720,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w0692606
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -603,7 +732,20 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w8296334
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 15, 2031, 12:00 PM
+    - paragraph: Honda · Car · A18786052
+    - strong: "2"
+    - text: seats available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: User A E2E 18786052
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -614,7 +756,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w1380154
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -625,7 +768,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 50878525
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -636,7 +780,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 55282410
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -647,7 +792,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 51245927
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -658,7 +804,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 49014221
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -669,7 +816,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 54770375
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -680,7 +828,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w7910879
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -691,7 +840,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w1075196
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -702,7 +852,20 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 51527266
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 15, 2031, 12:00 PM
+    - paragraph: Honda · Car · Ww7904085
+    - strong: "3"
+    - text: seats available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: Eligibility Driver w7904085
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -713,7 +876,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 48899116
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -724,7 +888,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Driver E2E 44319649
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -735,7 +900,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 50568535
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -746,7 +912,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 49065758
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -757,7 +924,20 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w2063075
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 15, 2031, 12:00 PM
+    - paragraph: Honda · Car · Ww7645013
+    - strong: "3"
+    - text: seats available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: Eligibility Driver w7645013
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -768,7 +948,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Eligibility Driver w5426003
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -779,7 +960,20 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User A E2E 62988507
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 15, 2031, 12:00 PM
+    - paragraph: Honda · Car · A17522662
+    - strong: "2"
+    - text: seats available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: User A E2E 17522662
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -790,7 +984,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 50968708
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -801,7 +996,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 49065758
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -812,7 +1008,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 50568535
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -823,7 +1020,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 54770375
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -834,7 +1032,44 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 51245927
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 16, 2031, 3:00 PM
+    - paragraph: Toyota · Van · B18786052
+    - strong: "2"
+    - text: seats available ₹320.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: User B E2E 18786052
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 16, 2031, 3:00 PM
+    - paragraph: Toyota · Van · B17781800
+    - strong: "2"
+    - text: seats available ₹320.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: User B E2E 17781800
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 16, 2031, 3:00 PM
+    - paragraph: Toyota · Van · B17522662
+    - strong: "2"
+    - text: seats available ₹320.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: User B E2E 17522662
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -845,7 +1080,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 55282410
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -856,7 +1092,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 49014221
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -867,7 +1104,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 62988507
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -878,7 +1116,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 48126469
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -889,7 +1128,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 51527266
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -900,7 +1140,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 50878525
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -911,7 +1152,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 47696334
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -922,7 +1164,20 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: User B E2E 49695188
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jun 16, 2031, 3:00 PM
+    - paragraph: Toyota · Van · B20120426
+    - strong: "2"
+    - text: seats available ₹320.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: User B E2E 20120426
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka BTM Layout, Bengaluru, Karnataka" [level=3]
@@ -933,7 +1188,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Discovery Driver n1188473
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -944,7 +1200,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Discovery Passenger n5433395
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -955,7 +1212,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Discovery Driver n7447770
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -966,7 +1224,20 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Discovery Driver n8307051
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "Indiranagar, Bengaluru, Karnataka BTM Layout, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jul 20, 2031, 10:00 AM
+    - paragraph: Hyundai · Car · Dn7651716
+    - strong: "3"
+    - text: seats available ₹250.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: Discovery Driver n7651716
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka BTM Layout, Bengaluru, Karnataka" [level=3]
@@ -977,7 +1248,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Discovery Driver n1669956
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -988,7 +1260,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Discovery Driver n1188473
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Brookefield, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
@@ -999,7 +1272,20 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Discovery Driver n7447770
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
+  - article:
+    - text: Women only scheduled
+    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
+    - paragraph: Jul 20, 2031, 10:00 AM
+    - paragraph: Toyota · Van · Sn8914657
+    - strong: "3"
+    - text: seats available ₹320.00 / seat
+    - paragraph:
+      - text: Offered by
+      - strong: Discovery Passenger n8914657
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka BTM Layout, Bengaluru, Karnataka" [level=3]
@@ -1010,7 +1296,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Discovery Driver n5433395
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
@@ -1021,7 +1308,8 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Discovery Passenger n7925105
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
   - article:
     - text: Women only scheduled
     - heading "Indiranagar, Bengaluru, Karnataka BTM Layout, Bengaluru, Karnataka" [level=3]
@@ -1032,319 +1320,152 @@ Call log:
     - paragraph:
       - text: Offered by
       - strong: Discovery Driver n7447770
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "Brookefield, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Tata · Car · Pn1188473
-    - strong: "3"
-    - text: seats available ₹250.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n1188473
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "Indiranagar, Bengaluru, Karnataka BTM Layout, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Hyundai · Car · Dn7571078
-    - strong: "3"
-    - text: seats available ₹250.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n7571078
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Toyota · Van · Sn8307051
-    - strong: "3"
-    - text: seats available ₹320.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Passenger n8307051
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "Brookefield, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Tata · Car · Pn7571078
-    - strong: "3"
-    - text: seats available ₹250.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n7571078
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "Indiranagar, Bengaluru, Karnataka BTM Layout, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Hyundai · Car · Dn8307051
-    - strong: "3"
-    - text: seats available ₹250.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n8307051
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "Brookefield, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Tata · Car · Pn8307051
-    - strong: "3"
-    - text: seats available ₹250.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n8307051
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "Brookefield, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Tata · Car · Pn7925105
-    - strong: "3"
-    - text: seats available ₹250.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n7925105
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "Brookefield, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Tata · Car · Pn5433395
-    - strong: "3"
-    - text: seats available ₹250.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n5433395
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "Brookefield, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Tata · Car · Pn1669956
-    - strong: "3"
-    - text: seats available ₹250.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n1669956
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Toyota · Van · Sn7571078
-    - strong: "3"
-    - text: seats available ₹320.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Passenger n7571078
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Toyota · Van · Sn7447770
-    - strong: "3"
-    - text: seats available ₹320.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Passenger n7447770
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Toyota · Van · Un1669956
-    - strong: "3"
-    - text: seats available ₹320.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n1669956
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Toyota · Van · Un7925105
-    - strong: "3"
-    - text: seats available ₹320.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n7925105
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "MG Road, Bengaluru, Karnataka Whitefield, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Toyota · Van · Un5433395
-    - strong: "3"
-    - text: seats available ₹320.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n5433395
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "Indiranagar, Bengaluru, Karnataka BTM Layout, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Hyundai · Car · Dn7925105
-    - strong: "3"
-    - text: seats available ₹250.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n7925105
-    - button "Request to join"
-  - article:
-    - text: Women only scheduled
-    - heading "Indiranagar, Bengaluru, Karnataka Koramangala, Bengaluru, Karnataka" [level=3]
-    - paragraph: Jul 20, 2031, 10:00 AM
-    - paragraph: Honda · Car · Nn6979745
-    - strong: "3"
-    - text: seats available ₹250.00 / seat
-    - paragraph:
-      - text: Offered by
-      - strong: Discovery Driver n6979745
-    - button "Request to join"
+    - link "View in Find Ride":
+      - /url: /rides
 - region "Notifications"
 ```
 
 # Test source
 
 ```ts
-  57  | async function csrf(page: Page) {
-  58  |   const r = await page.request.get('/api/v1/auth/csrf')
-  59  |   expect(r.ok()).toBeTruthy()
-  60  |   const body = await r.json()
-  61  |   return { 'X-CSRF-Token': body.csrf_token as string }
-  62  | }
+  1   | import { expect, test, type Page } from '@playwright/test'
+  2   | 
+  3   | const PASSWORD = 'StrongPass1!'
+  4   | const RESTRICTION_MESSAGE =
+  5   |   'Sorry, Safe Miles is currently available only to women.'
+  6   | 
+  7   | type RegistrationValues = {
+  8   |   fullName: string
+  9   |   username: string
+  10  |   email: string
+  11  | }
+  12  | 
+  13  | async function fillRegistration(page: Page, values: RegistrationValues) {
+  14  |   await page.locator('#full-name').fill(values.fullName)
+  15  |   await page.locator('#username').fill(values.username)
+  16  |   await page.locator('#email').fill(values.email)
+  17  |   await page.locator('#password').fill(PASSWORD)
+  18  |   await page.locator('#confirm-password').fill(PASSWORD)
+  19  |   await page.locator('.checkbox-field input[type="checkbox"]').check()
+  20  | }
+  21  | 
+  22  | async function registerAndLogin(page: Page, values: RegistrationValues) {
+  23  |   await page.goto('/register')
+  24  |   await fillRegistration(page, values)
+  25  |   await page.locator('#gender').selectOption('woman')
+  26  |   await page.getByRole('button', { name: 'Create account' }).click()
+  27  |   await expect(page).toHaveURL(/\/login$/)
+  28  | 
+  29  |   await page.locator('#email').fill(values.email)
+  30  |   await page.locator('#password').fill(PASSWORD)
+  31  |   await page.getByRole('button', { name: 'Sign in' }).click()
+  32  |   await expect(page).toHaveURL(/\/dashboard$/)
+  33  | }
+  34  | 
+  35  | async function setGender(page: Page, gender: 'woman' | 'man') {
+  36  |   await page.goto('/profile')
+  37  |   await page.locator('#gender').selectOption(gender)
+  38  |   await page.getByRole('button', { name: 'Save changes' }).click()
+  39  |   await expect(page.getByText('Saved')).toBeVisible()
+  40  | }
+  41  | 
+  42  | test('registration allows women only', async ({ page }) => {
+  43  |   const suffix = Date.now().toString().slice(-7)
+  44  |   await page.goto('/register')
+  45  | 
+  46  |   await fillRegistration(page, {
+  47  |     fullName: `Registration Man ${suffix}`,
+  48  |     username: `registration.man${suffix}`,
+  49  |     email: `registration.man${suffix}@example.com`,
+  50  |   })
+  51  |   await page.locator('#gender').selectOption('man')
+  52  |   await page.getByRole('button', { name: 'Create account' }).click()
+  53  | 
+  54  |   await expect(page.getByText(RESTRICTION_MESSAGE)).toBeVisible()
+  55  |   await expect(page).toHaveURL(/\/register$/)
+  56  | 
+  57  |   await page.locator('#gender').selectOption('prefer_not_to_say')
+  58  |   await page.getByRole('button', { name: 'Create account' }).click()
+  59  | 
+  60  |   await expect(page.getByText(RESTRICTION_MESSAGE)).toBeVisible()
+  61  |   await expect(page).toHaveURL(/\/register$/)
+  62  | })
   63  | 
-  64  | async function collectConsoleErrors(page: Page) {
-  65  |   const errors: string[] = []
-  66  |   page.on('pageerror', (e) => errors.push(`pageerror:${e.message}`))
-  67  |   page.on('console', (msg) => {
-  68  |     if (msg.type() === 'error') {
-  69  |       const text = msg.text()
-  70  |       if (/favicon|Failed to load resource|net::ERR_ABORTED|tile\.openstreetmap|photon\.komoot|router\.project-osrm/.test(text)) return
-  71  |       errors.push(`console:${text}`)
-  72  |     }
-  73  |   })
-  74  |   return errors
-  75  | }
+  64  | test('existing ineligible accounts are redirected and blocked by the API', async ({
+  65  |   page,
+  66  | }) => {
+  67  |   const suffix = Date.now().toString().slice(-7)
+  68  |   const email = `eligible.to.ineligible${suffix}@example.com`
+  69  | 
+  70  |   await registerAndLogin(page, {
+  71  |     fullName: `Eligible Rider ${suffix}`,
+  72  |     username: `eligible.to.ineligible${suffix}`,
+  73  |     email,
+  74  |   })
+  75  |   await setGender(page, 'man')
   76  | 
-  77  | test.describe('final audit', () => {
-  78  |   test('all pages load for eligible woman, responsive and theme', async ({ browser }) => {
-  79  |     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
-  80  |     await mockExternalMaps(context)
-  81  |     const page = await context.newPage()
-  82  |     const errors = await collectConsoleErrors(page)
-  83  |     await registerAndLoginWoman(page, 'pages')
-  84  | 
-  85  |     const routes: Array<{ path: string; heading: RegExp; nav?: boolean }> = [
-  86  |       { path: '/dashboard', heading: /welcome back/i },
-  87  |       { path: '/profile', heading: /profile details/i },
-  88  |       { path: '/rides', heading: /browse upcoming rides/i },
-  89  |       { path: '/rides/offer', heading: /publish a ride|edit your scheduled ride/i },
-  90  |       { path: '/rides/requests', heading: /plan your journey together/i },
-  91  |       { path: '/notifications', heading: /your notifications/i },
-  92  |       { path: '/trusted-contacts', heading: /trusted contacts/i },
-  93  |       { path: '/safety', heading: /safety & emergency/i },
-  94  |       { path: '/safety/sos', heading: /sos emergency/i },
-  95  |       { path: '/ratings', heading: /ratings/i },
-  96  |     ]
-  97  | 
-  98  |     for (const r of routes) {
-  99  |       await page.goto(r.path)
-  100 |       await expect(page.getByRole('heading', { name: r.heading }).first()).toBeVisible()
-  101 |       await expect(page.locator('body')).not.toContainText('Something went wrong')
-  102 |     }
-  103 | 
-  104 |     // theme toggle
-  105 |     await page.goto('/dashboard')
-  106 |     await page.getByRole('button', { name: 'Switch to dark mode' }).click()
-  107 |     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  108 |     await page.goto('/profile')
-  109 |     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  110 |     await page.getByRole('button', { name: 'Switch to light mode' }).click()
-  111 |     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-  112 | 
-  113 |     // mobile responsive
-  114 |     await page.setViewportSize({ width: 390, height: 844 })
-  115 |     await page.goto('/dashboard')
-  116 |     await expect(page.getByRole('button', { name: 'Open navigation' })).toBeVisible()
-  117 |     await page.getByRole('button', { name: 'Open navigation' }).click()
-  118 |     await expect(page.getByRole('complementary', { name: 'Dashboard navigation' })).toHaveClass(/is-open/)
-  119 |     await page.getByRole('button', { name: 'Close navigation' }).last().click()
-  120 |     for (const r of ['/rides', '/safety/sos', '/trusted-contacts', '/profile']) {
-  121 |       await page.goto(r)
-  122 |       await expect(page.locator('body')).toBeVisible()
-  123 |       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2)
-  124 |       expect(overflow, `horizontal overflow on ${r}`).toBeFalsy()
-  125 |     }
+  77  |   await page.goto('/rides/offer')
+  78  |   await expect(
+  79  |     page.getByRole('heading', { name: 'Access is restricted' }),
+> 80  |   ).toBeVisible()
+      |     ^ Error: expect(locator).toBeVisible() failed
+  81  |   await expect(page.getByText(RESTRICTION_MESSAGE)).toBeVisible()
+  82  |   await expect(page).toHaveURL(/\/restricted$/)
+  83  | 
+  84  |   await page.goto('/safety/sos')
+  85  |   await expect(
+  86  |     page.getByRole('heading', { name: 'Access is restricted' }),
+  87  |   ).toBeVisible()
+  88  | 
+  89  |   const alerts = await page.request.get('/api/v1/emergency-alerts/me')
+  90  |   expect(alerts.status()).toBe(403)
+  91  |   expect((await alerts.json()).detail).toBe(RESTRICTION_MESSAGE)
+  92  | })
+  93  | 
+  94  | test('eligible women complete the trusted contact and SOS workflow', async ({
+  95  |   page,
+  96  | }) => {
+  97  |   const suffix = Date.now().toString().slice(-7)
+  98  |   const email = `sos.eligible${suffix}@example.com`
+  99  | 
+  100 |   await registerAndLogin(page, {
+  101 |     fullName: `SOS Eligible Rider ${suffix}`,
+  102 |     username: `sos.eligible${suffix}`,
+  103 |     email,
+  104 |   })
+  105 | 
+  106 |   await page.goto('/trusted-contacts')
+  107 |   await page.locator('#contact-name').fill('E2E Trusted Contact')
+  108 |   await page.locator('#contact-phone').fill('+91 98765 43210')
+  109 |   await page.locator('#contact-email').fill(`sos.contact${suffix}@example.com`)
+  110 |   await page.locator('#contact-relationship').fill('Friend')
+  111 |   await page.getByRole('button', { name: 'Add contact' }).click()
+  112 |   await expect(page.getByText('E2E Trusted Contact')).toBeVisible()
+  113 | 
+  114 |   await page.goto('/safety/sos')
+  115 |   await expect(page.getByRole('heading', { name: 'SOS Emergency' })).toBeVisible()
+  116 |   await expect(
+  117 |     page.getByText(/cannot contact emergency services/i),
+  118 |   ).toBeVisible()
+  119 |   await page.locator('#sos-message').fill('Need help near the pickup point')
+  120 |   await page.getByRole('button', { name: 'Send SOS' }).click()
+  121 | 
+  122 |   const dialog = page.getByRole('dialog', { name: 'Confirm emergency alert' })
+  123 |   await expect(dialog).toBeVisible()
+  124 |   await expect(dialog.getByText(/1 trusted contact/i)).toBeVisible()
+  125 |   await dialog.getByRole('button', { name: 'Send SOS now' }).click()
   126 | 
-  127 |     // 404
-  128 |     await page.goto('/this-route-does-not-exist')
-  129 |     await expect(page.getByRole('heading', { name: /off the map/i })).toBeVisible()
-  130 | 
-  131 |     const bad = errors.filter(e => !/ResizeObserver|Download the React DevTools/.test(e))
-  132 |     expect(bad, bad.join('\n')).toEqual([])
-  133 |     await context.close()
-  134 |   })
-  135 | 
-  136 |   test('women-only scenarios: registration, restricted, missing gender recovery, admin, direct API 403', async ({ browser }) => {
-  137 |     const context = await browser.newContext()
-  138 |     await mockExternalMaps(context)
-  139 |     const page = await context.newPage()
-  140 | 
-  141 |     // registration rejection
-  142 |     const id = uniq('rej')
-  143 |     await register(page, { fullName: `Reject ${id}`, username: id.slice(0, 30), email: `${id}@example.com`, gender: 'man' })
-  144 |     await expect(page.getByText(RESTRICTION)).toBeVisible()
-  145 |     await expect(page).toHaveURL(/\/register$/)
-  146 |     await page.locator('#gender').selectOption('prefer_not_to_say')
-  147 |     await page.getByRole('button', { name: 'Create account' }).click()
-  148 |     await expect(page.getByText(RESTRICTION)).toBeVisible()
-  149 | 
-  150 |     // eligible woman -> become ineligible
-  151 |     const woman = await registerAndLoginWoman(page, 'wg')
-  152 |     await page.goto('/profile')
-  153 |     await page.locator('#gender').selectOption('man')
-  154 |     await page.getByRole('button', { name: 'Save changes' }).click()
-  155 |     await expect(page.getByText('Saved')).toBeVisible()
-  156 |     await page.goto('/rides')
-> 157 |     await expect(page).toHaveURL(/\/restricted$/)
-      |                        ^ Error: expect(page).toHaveURL(expected) failed
-  158 |     await expect(page.getByText(RESTRICTION)).toBeVisible()
-  159 |     const me = await page.request.get('/api/v1/users/me')
-  160 |     expect(me.status()).toBe(200)
-  161 |     for (const path of ['/api/v1/rides', '/api/v1/bookings', '/api/v1/notifications', '/api/v1/trips', '/api/v1/trusted-contacts', '/api/v1/emergency-alerts/me', '/api/v1/safety-reports/me', '/api/v1/ratings/written']) {
-  162 |       const r = await page.request.get(path)
-  163 |       expect(r.status(), path).toBe(403)
-  164 |       expect((await r.json()).detail, path).toBe(RESTRICTION)
-  165 |     }
-  166 |     const sos = await page.request.post('/api/v1/emergency-alerts', { headers: await csrf(page), data: {} })
-  167 |     expect(sos.status()).toBe(403)
-  168 |     expect((await sos.json()).detail).toBe(RESTRICTION)
-  169 | 
-  170 |     // missing gender recovery
-  171 |     await page.goto('/profile')
-  172 |     const headers = await csrf(page)
-  173 |     const clear = await page.request.put('/api/v1/users/me', { headers, data: { gender: null } })
-  174 |     expect(clear.status()).toBe(200)
-  175 |     await page.goto('/rides')
-  176 |     await expect(page).toHaveURL(/\/restricted$/)
-  177 |     await page.goto('/profile')
-  178 |     await page.locator('#gender').selectOption('woman')
-  179 |     await page.getByRole('button', { name: 'Save changes' }).click()
-  180 |     await expect(page.getByText('Saved')).toBeVisible()
-  181 |     await page.goto('/dashboard')
-  182 |     await expect(page).toHaveURL(/\/dashboard$/)
-  183 | 
-  184 |     await context.close()
-  185 |   })
-  186 | })
-  187 | 
+  127 |   await expect(
+  128 |     page.getByRole('heading', { name: 'Active SOS alert' }),
+  129 |   ).toBeVisible()
+  130 |   await expect(page.getByText('Need help near the pickup point')).toBeVisible()
+  131 | 
+  132 |   await page.getByRole('button', { name: 'Mark safe and resolve' }).click()
+  133 |   const resolveDialog = page.getByRole('dialog', { name: 'Confirm resolve' })
+  134 |   await expect(resolveDialog).toBeVisible()
+  135 |   await resolveDialog.getByRole('button', { name: 'Confirm resolve' }).click()
+  136 | 
+  137 |   await expect(page.getByRole('heading', { name: 'Send an SOS alert' })).toBeVisible()
+  138 | })
+  139 | 
 ```

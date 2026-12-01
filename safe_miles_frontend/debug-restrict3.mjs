@@ -1,0 +1,35 @@
+import { chromium } from '@playwright/test';
+const browser = await chromium.launch({channel:'chrome'});
+const context = await browser.newContext();
+const page = await context.newPage();
+page.on('request', (req) => {
+  if (req.url().includes('/users/me') && req.method()==='PUT') console.log('PUT payload:', req.postData());
+});
+page.on('response', async (res) => {
+  if (res.url().includes('/users/me')) console.log('RESP', res.status(), await res.text().catch(()=> ''));
+});
+const PASSWORD='StrongPass1!';
+const id='dbg3'+Date.now().toString().slice(-8);
+const email=`${id}@example.com`;
+await page.goto('http://127.0.0.1:5173/register');
+await page.locator('#full-name').fill('Dbg User');
+await page.locator('#username').fill(id.slice(0,30));
+await page.locator('#email').fill(email);
+await page.locator('#password').fill(PASSWORD);
+await page.locator('#confirm-password').fill(PASSWORD);
+await page.locator('#gender').selectOption('woman');
+await page.locator('.checkbox-field input[type="checkbox"]').check();
+await page.getByRole('button', { name: 'Create account' }).click();
+await page.waitForURL(/\/login$/);
+await page.locator('#email').fill(email);
+await page.locator('#password').fill(PASSWORD);
+await page.getByRole('button', { name: 'Sign in' }).click();
+await page.waitForURL(/\/dashboard$/);
+await page.goto('http://127.0.0.1:5173/profile');
+await page.locator('#gender').selectOption('man');
+await page.getByRole('button', { name: 'Save changes' }).click();
+await page.getByText('Saved').waitFor();
+await page.waitForTimeout(500);
+const me = await page.request.get('http://127.0.0.1:5173/api/v1/users/me');
+console.log('GET gender', (await me.json()).gender);
+await browser.close();

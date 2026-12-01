@@ -148,7 +148,7 @@ test.describe('final audit', () => {
     await expect(page.getByText(RESTRICTION)).toBeVisible()
 
     // eligible woman -> become ineligible
-    const woman = await registerAndLoginWoman(page, 'wg')
+    await registerAndLoginWoman(page, 'wg')
     await page.goto('/profile')
     await page.locator('#gender').selectOption('man')
     await page.getByRole('button', { name: 'Save changes' }).click()
@@ -172,6 +172,7 @@ test.describe('final audit', () => {
     const headers = await csrf(page)
     const clear = await page.request.put('/api/v1/users/me', { headers, data: { gender: null } })
     expect(clear.status()).toBe(200)
+    await page.reload()
     await page.goto('/rides')
     await expect(page).toHaveURL(/\/restricted$/)
     await page.goto('/profile')

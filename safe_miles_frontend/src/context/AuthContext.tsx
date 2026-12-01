@@ -65,7 +65,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const updateProfile = useCallback(async (payload: UpdateProfilePayload) => {
+    console.log('AUTH updateProfile ENTRY')
     const updated = await updateCurrentUser(payload)
+    console.log('AUTH updateProfile before', user?.gender, 'after', updated.gender, 'id', updated.id)
     setUser(updated)
     return updated
   }, [])
