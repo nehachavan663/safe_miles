@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     # values and can be overridden through environment variables.
     MATCHING_PICKUP_MAX_KM: float = 5.0
     MATCHING_DESTINATION_MAX_KM: float = 5.0
+    MATCHING_NEARBY_PICKUP_MAX_KM: float = 8.0
+    MATCHING_NEARBY_DESTINATION_MAX_KM: float = 8.0
     MATCHING_MAX_DIRECTION_DEVIATION_DEGREES: float = 90.0
     MATCHING_MAX_TIME_FLEXIBILITY_MINUTES: int = 180
     MATCHING_WEIGHT_ROUTE: float = 0.50

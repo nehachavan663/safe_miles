@@ -21,9 +21,11 @@ function rideStatusClass(status: string): string {
 export function RideCard({
   ride,
   footer,
+  note,
 }: {
   ride: Ride | RideMatch
   footer?: ReactNode
+  note?: string
 }) {
   const match = 'ride_id' in ride ? ride : null
 
@@ -54,6 +56,17 @@ export function RideCard({
         {formatVehicleDetails(ride.vehicle_make, ride.vehicle_type)}
         {ride.vehicle_plate ? ` · ${ride.vehicle_plate}` : ''}
       </p>
+      {ride.pickup_distance_km != null || ride.destination_distance_km != null ? (
+        <p className="ride-meta ride-distance">
+          <MapPinIcon width={14} height={14} />
+          {ride.pickup_distance_km != null
+            ? `Pickup ${ride.pickup_distance_km.toFixed(1)} km away`
+            : 'Pickup distance unavailable'}
+          {ride.destination_distance_km != null
+            ? ` · Destination ${ride.destination_distance_km.toFixed(1)} km away`
+            : ''}
+        </p>
+      ) : null}
 
       <div className="ride-stats">
         <span>
@@ -86,6 +99,8 @@ export function RideCard({
           </ul>
         </div>
       ) : null}
+
+      {note ? <p className="ride-note">{note}</p> : null}
 
       {footer ? <div className="ride-actions">{footer}</div> : null}
     </article>

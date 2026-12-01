@@ -164,7 +164,10 @@ def test_women_only_authorization_is_server_side(
     )
     forbidden = request_join(client, csrf_headers, women_ride["id"])
     assert forbidden.status_code == 403
-    assert "eligibility" in forbidden.json()["detail"].lower()
+    assert (
+        forbidden.json()["detail"]
+        == "Sorry, Safe Miles is currently available only to women."
+    )
 
     set_gender(client, csrf_headers, "woman")
     allowed = request_join(client, csrf_headers, women_ride["id"])
@@ -676,9 +679,7 @@ def test_women_only_update_rejects_ineligible_confirmed_passenger(
     csrf_headers: dict[str, str],
     db_session: Session,
 ) -> None:
-    ride = driver_and_passenger(
-        client, csrf_headers, driver_gender="woman", passenger_gender="man"
-    )
+    ride = driver_and_passenger(client, csrf_headers)
     created = request_join(client, csrf_headers, ride["id"])
     assert created.status_code == 201
     login(client, csrf_headers, "driver@example.com")
@@ -687,6 +688,11 @@ def test_women_only_update_rejects_ineligible_confirmed_passenger(
     stored = db_session.get(Ride, uuid.UUID(ride["id"]))
     assert stored is not None
     stored.women_only = True
+    passenger = db_session.scalar(
+        select(User).where(User.email == "passenger@example.com")
+    )
+    assert passenger is not None
+    passenger.gender = "man"
     db_session.commit()
 
     response = client.patch(

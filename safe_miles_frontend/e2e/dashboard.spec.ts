@@ -10,6 +10,7 @@ async function registerAndLogin(page: Page, suffix: string) {
   await page.locator('#email').fill(email)
   await page.locator('#password').fill(PASSWORD)
   await page.locator('#confirm-password').fill(PASSWORD)
+  await page.locator('#gender').selectOption('woman')
   await page.locator('.checkbox-field input[type="checkbox"]').check()
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page).toHaveURL(/\/login$/)

@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.dependencies import WOMEN_ONLY_PLATFORM_MESSAGE
 from app.models.enums import RideRequestStatus, RideStatus
 from app.models.ride import Ride
 from app.models.ride_request import RideRequest
@@ -473,18 +474,19 @@ def test_women_only_eligibility_and_preference_are_enforced(
         full_name="Ineligible One",
         gender="man",
     )
-    ineligible_body = find_matches(client)
-    assert ineligible_body["search"]["women_only_eligible"] is False
-    assert ineligible_body["search"]["eligibility_note"] is not None
-    ride_ids = {match["ride_id"] for match in ineligible_body["matches"]}
-    assert open_ride["id"] in ride_ids
-    assert women_ride["id"] not in ride_ids
+    ineligible = client.post(
+        "/api/v1/rides/matches",
+        json=match_payload(),
+    )
+    assert ineligible.status_code == 403
+    assert ineligible.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
 
     forbidden = client.post(
         "/api/v1/rides/matches",
         json=match_payload(women_only=True),
     )
     assert forbidden.status_code == 403
+    assert forbidden.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
 
     register_and_login(
         client,
@@ -493,11 +495,18 @@ def test_women_only_eligibility_and_preference_are_enforced(
         username="missing.one",
         full_name="Missing One",
     )
-    missing_body = find_matches(client)
-    assert missing_body["search"]["women_only_eligible"] is False
-    missing_ids = {match["ride_id"] for match in missing_body["matches"]}
-    assert open_ride["id"] in missing_ids
-    assert women_ride["id"] not in missing_ids
+    cleared = client.put(
+        "/api/v1/users/me",
+        json={"gender": None},
+        headers=csrf_headers,
+    )
+    assert cleared.status_code == 200
+    missing = client.post(
+        "/api/v1/rides/matches",
+        json=match_payload(),
+    )
+    assert missing.status_code == 403
+    assert missing.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
 
 
 def test_women_only_ride_creation_does_not_bypass_eligibility(
@@ -522,9 +531,20 @@ def test_women_only_ride_creation_does_not_bypass_eligibility(
         full_name="Ineligible One",
         gender="man",
     )
-    body = find_matches(client)
-    ride_ids = {match["ride_id"] for match in body["matches"]}
-    assert women_ride["id"] not in ride_ids
+    forbidden_matches = client.post(
+        "/api/v1/rides/matches",
+        json=match_payload(),
+    )
+    assert forbidden_matches.status_code == 403
+    assert forbidden_matches.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
+
+    forbidden_creation = client.post(
+        "/api/v1/rides",
+        json=ride_payload(women_only=True),
+        headers=csrf_headers,
+    )
+    assert forbidden_creation.status_code == 403
+    assert forbidden_creation.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
 
 
 def test_cancelled_and_rejected_requests_do_not_reduce_availability(

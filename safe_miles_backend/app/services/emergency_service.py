@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -9,14 +9,27 @@ from app.core.config import settings
 from app.models.booking import Booking
 from app.models.emergency_alert import EmergencyAlert
 from app.models.emergency_delivery import EmergencyAlertDelivery
+from app.models.emergency_token import EmergencyAccessToken
 from app.models.enums import BookingStatus, EmergencyAlertStatus, UserRole
 from app.models.ride import Ride
 from app.models.trip_location import TripLocation
 from app.models.trusted_contact import TrustedContact
 from app.models.user import User
-from app.schemas.safety import EmergencyAlertCreate, EmergencyAlertResolution
-from app.services.emergency_access_service import issue_tokens
-from app.services.emergency_delivery_service import create_delivery_records
+from app.schemas.safety import (
+    EmergencyAccessSummary,
+    EmergencyAlertCreate,
+    EmergencyAlertDetail,
+    EmergencyAlertRead,
+    EmergencyAlertResolution,
+    EmergencyDeliveryRead,
+    EmergencyLocationInfo,
+)
+from app.services.emergency_access_service import issue_tokens, revoke_alert_tokens
+from app.services.emergency_delivery_service import (
+    create_delivery_records,
+    dispatch_delivery_records,
+    summarize_delivery_state,
+)
 from app.services.notification_service import notify_many
 from app.services.trip_service import _is_participant
 
@@ -33,11 +46,104 @@ class EmergencyAlertStateError(Exception):
     pass
 
 
+class EmergencyAlertDuplicateError(Exception):
+    pass
+
+
+class EmergencyAlertConflictError(Exception):
+    pass
+
+
 def _active_alert(db: Session, alert_id: uuid.UUID) -> EmergencyAlert:
     alert = db.get(EmergencyAlert, alert_id)
     if alert is None:
         raise EmergencyAlertNotFoundError
     return alert
+
+
+def _owned_alert(db: Session, user: User, alert_id: uuid.UUID) -> EmergencyAlert:
+    alert = _active_alert(db, alert_id)
+    if alert.user_id != user.id:
+        raise EmergencyAlertForbiddenError
+    return alert
+
+
+def _deliveries(db: Session, alert_id: uuid.UUID) -> list[EmergencyAlertDelivery]:
+    return list(
+        db.scalars(
+            select(EmergencyAlertDelivery)
+            .where(EmergencyAlertDelivery.emergency_alert_id == alert_id)
+            .order_by(EmergencyAlertDelivery.created_at.asc(), EmergencyAlertDelivery.id.asc())
+        ).all()
+    )
+
+
+def location_info(alert: EmergencyAlert) -> EmergencyLocationInfo:
+    available = alert.latitude is not None and alert.longitude is not None
+    info = EmergencyLocationInfo(
+        available=available,
+        latitude=alert.latitude,
+        longitude=alert.longitude,
+        accuracy=alert.location_accuracy,
+        recorded_at=alert.location_recorded_at,
+        is_stale=False,
+        note="No authorized location was available when this alert was created.",
+    )
+    if not available:
+        return info
+    if alert.location_recorded_at is None:
+        info.note = "Location was supplied by the user when the alert was created."
+        return info
+    now = datetime.now(timezone.utc)
+    info.is_stale = now - alert.location_recorded_at > timedelta(
+        minutes=settings.SOS_LOCATION_STALE_MINUTES
+    )
+    info.note = (
+        "Last shared location is stale and must not be treated as live."
+        if info.is_stale
+        else "Using the latest location this user authorized for this trip."
+    )
+    return info
+
+
+def _access_summary(db: Session, alert_id: uuid.UUID) -> EmergencyAccessSummary:
+    tokens = list(
+        db.scalars(
+            select(EmergencyAccessToken).where(
+                EmergencyAccessToken.emergency_alert_id == alert_id
+            )
+        ).all()
+    )
+    now = datetime.now(timezone.utc)
+    revoked = [item for item in tokens if item.revoked_at is not None]
+    expired = [
+        item
+        for item in tokens
+        if item.revoked_at is None and item.expires_at <= now
+    ]
+    active = [
+        item
+        for item in tokens
+        if item.revoked_at is None and item.expires_at > now
+    ]
+    return EmergencyAccessSummary(
+        issued=len(tokens),
+        active=len(active),
+        revoked=len(revoked),
+        expired=len(expired),
+    )
+
+
+def _detail(db: Session, alert: EmergencyAlert) -> EmergencyAlertDetail:
+    deliveries = _deliveries(db, alert.id)
+    return EmergencyAlertDetail(
+        alert=EmergencyAlertRead.model_validate(alert),
+        deliveries=[EmergencyDeliveryRead.from_delivery(item) for item in deliveries],
+        external_delivery=summarize_delivery_state(deliveries),
+        delivery_mode=settings.SOS_DELIVERY_MODE,
+        location=location_info(alert),
+        access=_access_summary(db, alert.id),
+    )
 
 
 def create_alert(
@@ -53,8 +159,17 @@ def create_alert(
     str,
     bool,
     str | None,
+    bool,
 ]:
     if idempotency_key:
+        conflict = db.scalar(
+            select(EmergencyAlert.id).where(
+                EmergencyAlert.idempotency_key == idempotency_key,
+                EmergencyAlert.user_id != user.id,
+            )
+        )
+        if conflict is not None:
+            raise EmergencyAlertConflictError
         existing = db.scalar(
             select(EmergencyAlert).where(
                 EmergencyAlert.user_id == user.id,
@@ -62,15 +177,25 @@ def create_alert(
             )
         )
         if existing is not None:
-            deliveries = list(
-                db.scalars(
-                    select(EmergencyAlertDelivery).where(
-                        EmergencyAlertDelivery.emergency_alert_id == existing.id
-                    )
-                ).all()
+            deliveries = _deliveries(db, existing.id)
+            return (
+                existing,
+                0,
+                deliveries,
+                summarize_delivery_state(deliveries),
+                existing.latitude is not None,
+                None,
+                location_info(existing).is_stale,
             )
-            state = "none" if not deliveries else "queued"
-            return existing, 0, deliveries, state, existing.latitude is not None, None
+
+    already_active = db.scalar(
+        select(EmergencyAlert.id).where(
+            EmergencyAlert.user_id == user.id,
+            EmergencyAlert.status == EmergencyAlertStatus.ACTIVE,
+        )
+    )
+    if already_active is not None:
+        raise EmergencyAlertDuplicateError
 
     if (payload.latitude is None) != (payload.longitude is None):
         raise EmergencyAlertStateError("Provide both latitude and longitude.")
@@ -87,6 +212,9 @@ def create_alert(
     latitude = Decimal(payload.latitude) if payload.latitude is not None else None
     longitude = Decimal(payload.longitude) if payload.longitude is not None else None
     if latitude is not None and longitude is not None:
+        location_accuracy = (
+            Decimal(payload.accuracy) if payload.accuracy is not None else None
+        )
         location_note = "Location was supplied by the user when the alert was created."
     elif ride is not None:
         latest = db.scalar(
@@ -156,7 +284,7 @@ def create_alert(
         )
 
     deliveries: list[EmergencyAlertDelivery] = []
-    external_state = "none"
+    tokens: dict[uuid.UUID, tuple[str, datetime]] = {}
     if settings.SOS_DELIVERY_MODE != "disabled":
         contacts = list(
             db.scalars(
@@ -166,9 +294,26 @@ def create_alert(
             ).all()
         )
         tokens = issue_tokens(db, alert, contacts)
-        deliveries, external_state = create_delivery_records(db, alert, contacts, tokens)
+        deliveries = create_delivery_records(db, alert, contacts, tokens)
 
     db.commit()
+    if deliveries:
+        try:
+            external_state = dispatch_delivery_records(
+                db,
+                alert,
+                deliveries,
+                tokens,
+                owner_name=user.full_name,
+                location_text=location_note,
+            )
+        except Exception:
+            db.rollback()
+            external_state = summarize_delivery_state(_deliveries(db, alert.id))
+    elif settings.SOS_DELIVERY_MODE == "disabled":
+        external_state = "none"
+    else:
+        external_state = "unavailable"
     db.refresh(alert)
     return (
         alert,
@@ -177,6 +322,7 @@ def create_alert(
         external_state,
         alert.latitude is not None,
         location_note,
+        location_info(alert).is_stale,
     )
 
 
@@ -187,6 +333,38 @@ def list_my_alerts(db: Session, user: User) -> list[EmergencyAlert]:
         .order_by(EmergencyAlert.triggered_at.desc(), EmergencyAlert.id.desc())
     )
     return list(db.scalars(query).all())
+
+
+def get_active_alert_detail(db: Session, user: User) -> EmergencyAlertDetail | None:
+    alert = db.scalar(
+        select(EmergencyAlert)
+        .where(
+            EmergencyAlert.user_id == user.id,
+            EmergencyAlert.status == EmergencyAlertStatus.ACTIVE,
+        )
+        .order_by(EmergencyAlert.triggered_at.desc(), EmergencyAlert.id.desc())
+        .limit(1)
+    )
+    return None if alert is None else _detail(db, alert)
+
+
+def get_alert_detail(
+    db: Session, user: User, alert_id: uuid.UUID
+) -> EmergencyAlertDetail:
+    return _detail(db, _owned_alert(db, user, alert_id))
+
+
+def list_alert_deliveries(
+    db: Session, user: User, alert_id: uuid.UUID
+) -> list[EmergencyDeliveryRead]:
+    _owned_alert(db, user, alert_id)
+    return [EmergencyDeliveryRead.from_delivery(item) for item in _deliveries(db, alert_id)]
+
+
+def get_alert_location(
+    db: Session, user: User, alert_id: uuid.UUID
+) -> EmergencyLocationInfo:
+    return location_info(_owned_alert(db, user, alert_id))
 
 
 def resolve_alert(
@@ -205,5 +383,6 @@ def resolve_alert(
     alert.status = EmergencyAlertStatus(payload.status)
     alert.resolved_at = datetime.now(timezone.utc)
     db.commit()
+    revoke_alert_tokens(db, alert.id)
     db.refresh(alert)
     return alert

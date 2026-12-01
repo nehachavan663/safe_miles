@@ -4,6 +4,7 @@ from datetime import timedelta
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.core.dependencies import WOMEN_ONLY_PLATFORM_MESSAGE
 from app.models.enums import RideStatus
 from app.models.ride import Ride
 from tests.test_matching_api import (
@@ -145,9 +146,15 @@ def test_ineligible_passenger_and_non_scheduled_rides_are_excluded(
         json={**match_payload(), "women_only": True},
     )
     assert forbidden.status_code == 403
+    assert forbidden.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
 
-    body = find_matches(client)
-    visible = {item["ride_id"] for item in body["matches"]}
-    assert open_ride["id"] in visible
-    assert women_ride["id"] not in visible
-    assert completed_ride["id"] not in visible
+    forbidden_open = client.post(
+        "/api/v1/rides/matches",
+        json=match_payload(),
+    )
+    assert forbidden_open.status_code == 403
+    assert forbidden_open.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
+
+    listing = client.get("/api/v1/rides/all")
+    assert listing.status_code == 403
+    assert listing.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE

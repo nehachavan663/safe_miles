@@ -221,6 +221,8 @@ class RideRead(BaseModel):
     status: RideStatus
     created_at: datetime
     driver: RideDriverRead
+    pickup_distance_km: float | None = None
+    destination_distance_km: float | None = None
 
 
 class RideList(BaseModel):

@@ -73,6 +73,7 @@ describe('authentication flows', () => {
     await user.type(screen.getByLabelText('Email address'), 'Aarohi@Example.com')
     await user.type(screen.getByLabelText('Password'), 'StrongPass1!')
     await user.type(screen.getByLabelText('Confirm password'), 'StrongPass1!')
+    await user.selectOptions(screen.getByLabelText('Gender'), 'woman')
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: /create account/i }))
 
@@ -85,6 +86,7 @@ describe('authentication flows', () => {
       email: 'aarohi@example.com',
       password: 'StrongPass1!',
       confirm_password: 'StrongPass1!',
+      gender: 'woman',
       accept_terms: true,
     })
 
@@ -237,5 +239,75 @@ describe('authentication flows', () => {
         name: 'Trusted Contacts',
       }),
     ).toHaveAttribute('href', '/trusted-contacts')
+  })
+
+  it('redirects ineligible users to the restricted screen', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
+    window.history.pushState({}, '', '/dashboard')
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: /access is restricted/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Sorry, Safe Miles is currently available only to women.',
+      ),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/restricted')
+  })
+
+  it('asks users with missing gender to update their profile', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue({
+      ...testUser,
+      gender: null,
+    })
+    window.history.pushState({}, '', '/safety/sos')
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: /access is restricted/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/add your gender to your profile/i),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/restricted')
+  })
+
+  it('keeps profile access and hides platform navigation for ineligible users', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
+    window.history.pushState({}, '', '/profile')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /profile details/i })
+
+    const aside = document.querySelector('aside')
+    expect(aside).not.toBeNull()
+    expect(
+      within(aside as HTMLElement).getByRole('link', { name: 'My Profile' }),
+    ).toHaveAttribute('href', '/profile')
+    expect(
+      within(aside as HTMLElement).queryByRole('link', { name: 'Dashboard' }),
+    ).not.toBeInTheDocument()
+    expect(
+      within(aside as HTMLElement).queryByRole('link', {
+        name: 'SOS Emergency',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('allows admins past the women-only route guard', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue({
+      ...testUser,
+      role: 'admin',
+      gender: null,
+    })
+    window.history.pushState({}, '', '/dashboard')
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: /welcome back, aarohi/i }),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/dashboard')
   })
 })

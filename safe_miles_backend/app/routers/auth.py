@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.dependencies import (
     UNAUTHORIZED_HEADERS,
+    WOMEN_ONLY_PLATFORM_MESSAGE,
     CurrentUser,
     require_csrf,
 )
@@ -96,6 +97,12 @@ def issue_csrf_token(response: Response) -> CsrfTokenResponse:
     summary="Create a new Safe Miles account",
 )
 def register(payload: UserRegister, db: DbSession) -> UserRead:
+    if payload.gender != "woman":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=WOMEN_ONLY_PLATFORM_MESSAGE,
+        )
+
     try:
         user = register_user(db, payload)
     except EmailAlreadyExistsError as exc:

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.dependencies import WOMEN_ONLY_PLATFORM_MESSAGE
 from app.models.booking import Booking
 from app.models.enums import BookingStatus, RideRequestStatus, RideStatus
 from app.models.ride import Ride
@@ -472,6 +473,12 @@ def test_ineligible_driver_cannot_offer_or_switch_to_women_only(
     registered_user: dict[str, object],
 ) -> None:
     login(client, csrf_headers, "aarohi@example.com")
+    cleared = client.put(
+        "/api/v1/users/me",
+        json={"gender": None},
+        headers=csrf_headers,
+    )
+    assert cleared.status_code == 200
 
     forbidden = client.post(
         "/api/v1/rides",
@@ -479,21 +486,19 @@ def test_ineligible_driver_cannot_offer_or_switch_to_women_only(
         headers=csrf_headers,
     )
     assert forbidden.status_code == 403
-    assert "eligibility" in forbidden.json()["detail"].lower()
+    assert forbidden.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
 
-    open_ride = client.post(
-        "/api/v1/rides",
-        json=ride_payload(women_only=False),
-        headers=csrf_headers,
-    )
-    assert open_ride.status_code == 201
+    open_ride = client.get("/api/v1/rides")
+    assert open_ride.status_code == 403
+    assert open_ride.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
 
     patch = client.patch(
-        f"/api/v1/rides/{open_ride.json()['id']}",
+        "/api/v1/rides/00000000-0000-0000-0000-000000000000",
         json={"women_only": True},
         headers=csrf_headers,
     )
     assert patch.status_code == 403
+    assert patch.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
 
     set_gender(client, csrf_headers, "woman")
     women_ride = client.post(
@@ -502,8 +507,15 @@ def test_ineligible_driver_cannot_offer_or_switch_to_women_only(
         headers=csrf_headers,
     )
     assert women_ride.status_code == 201
+
+    eligible_open_ride = client.post(
+        "/api/v1/rides",
+        json=ride_payload(women_only=False),
+        headers=csrf_headers,
+    )
+    assert eligible_open_ride.status_code == 201
     switch = client.patch(
-        f"/api/v1/rides/{open_ride.json()['id']}",
+        f"/api/v1/rides/{eligible_open_ride.json()['id']}",
         json={"women_only": True},
         headers=csrf_headers,
     )
@@ -548,9 +560,8 @@ def test_ineligible_passenger_cannot_view_women_only_rides(
     set_gender(client, csrf_headers, "man")
 
     listing = client.get("/api/v1/rides")
-    visible = {item["id"] for item in listing.json()["items"]}
-    assert open_ride.json()["id"] in visible
-    assert women_ride.json()["id"] not in visible
+    assert listing.status_code == 403
+    assert listing.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
 
 
 def test_driver_cancelling_ride_notifies_passengers_and_cancels_bookings_and_requests(

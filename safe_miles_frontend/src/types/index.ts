@@ -40,6 +40,7 @@ export interface RegisterPayload {
   email: string
   password: string
   confirm_password: string
+  gender: string
   accept_terms: boolean
 }
 
@@ -92,6 +93,8 @@ export interface Ride {
   status: string
   created_at: string
   driver: RideDriver
+  pickup_distance_km?: number | null
+  destination_distance_km?: number | null
 }
 
 export interface RideList {
@@ -121,8 +124,16 @@ export interface RideFilters {
   origin?: string
   destination?: string
   departure_date?: string
+  departure_after?: string
+  departure_before?: string
   women_only?: boolean
   min_available_seats?: number
+  pickup_latitude?: number
+  pickup_longitude?: number
+  destination_latitude?: number
+  destination_longitude?: number
+  pickup_radius_km?: number
+  destination_radius_km?: number
   limit?: number
   offset?: number
 }
@@ -367,14 +378,39 @@ export interface TripLocationPayload {
   accuracy?: number | null
 }
 
+export type EmergencyAlertStatusValue = 'active' | 'resolved' | 'false_alarm'
+export type ExternalDeliveryState =
+  | 'none'
+  | 'unavailable'
+  | 'queued'
+  | 'accepted'
+  | 'partial'
+  | 'delivered'
+  | 'failed'
+export type SosDeliveryMode = 'disabled' | 'mock' | 'sandbox' | 'live'
+export type SosDeliveryChannel = 'sms' | 'email'
+export type SosDeliveryStatus =
+  | 'pending'
+  | 'queued'
+  | 'sending'
+  | 'accepted'
+  | 'sent'
+  | 'delivered'
+  | 'failed'
+  | 'retrying'
+  | 'undeliverable'
+  | 'cancelled'
+
 export interface EmergencyAlert {
   id: string
   user_id: string
   ride_id: string | null
   latitude: string | null
   longitude: string | null
+  location_recorded_at: string | null
+  location_accuracy: string | null
   message: string | null
-  status: 'active' | 'resolved' | 'false_alarm'
+  status: EmergencyAlertStatusValue
   triggered_at: string
   resolved_at: string | null
 }
@@ -383,13 +419,65 @@ export interface EmergencyAlertPayload {
   ride_id?: string | null
   latitude?: number | null
   longitude?: number | null
+  accuracy?: number | null
   message?: string | null
 }
 
-export interface EmergencyAlertResponse {
+export interface SosDeliveryRecord {
+  id: string
+  emergency_alert_id: string
+  trusted_contact_id: string | null
+  contact_name: string | null
+  channel: SosDeliveryChannel
+  recipient: string
+  provider: string
+  status: SosDeliveryStatus
+  attempt_count: number
+  last_attempt_at: string | null
+  next_retry_at: string | null
+  delivered_at: string | null
+  failed_at: string | null
+  failure_code: string | null
+  failure_reason: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface SosLocationInfo {
+  available: boolean
+  latitude: string | null
+  longitude: string | null
+  accuracy: string | null
+  recorded_at: string | null
+  is_stale: boolean
+  note: string | null
+}
+
+export interface SosAccessSummary {
+  issued: number
+  active: number
+  revoked: number
+  expired: number
+}
+
+export interface SosDeliveryState {
+  external_delivery: ExternalDeliveryState
+  delivery_mode: SosDeliveryMode
+  deliveries: SosDeliveryRecord[]
+}
+
+export interface EmergencyAlertResponse extends SosDeliveryState {
   alert: EmergencyAlert
   in_app_notifications_created: number
-  external_delivery: 'none'
+  location_available: boolean
+  location_note: string | null
+  is_stale: boolean
+}
+
+export interface EmergencyAlertDetail extends SosDeliveryState {
+  alert: EmergencyAlert
+  location: SosLocationInfo
+  access: SosAccessSummary
 }
 
 export type EmergencyAlertStatus = 'resolved' | 'false_alarm'

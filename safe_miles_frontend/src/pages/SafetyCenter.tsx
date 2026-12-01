@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 
 import { Alert } from '../components/Alert'
 import { ShieldIcon } from '../components/Icons'
@@ -7,35 +8,19 @@ import { TextField } from '../components/TextField'
 import { useToast } from '../hooks/useToast'
 import { getApiErrorMessage } from '../services/api'
 import {
-  createEmergencyAlert,
   createSafetyReport,
-  fetchMyEmergencyAlerts,
   fetchMySafetyReports,
   fetchTripLocations,
-  resolveEmergencyAlert,
   shareTripLocation,
 } from '../services/safety'
 import { fetchTrips } from '../services/trips'
-import type {
-  EmergencyAlert,
-  EmergencyAlertResponse,
-  SafetyReport,
-  Trip,
-  TripLocation,
-} from '../types'
+import type { SafetyReport, Trip, TripLocation } from '../types'
 import { formatDateTime } from '../utils/format'
 
 interface LocationValues {
   rideId: string
   latitude: string
   longitude: string
-}
-
-interface AlertValues {
-  rideId: string
-  latitude: string
-  longitude: string
-  message: string
 }
 
 interface ReportValues {
@@ -45,12 +30,6 @@ interface ReportValues {
 }
 
 const emptyLocation: LocationValues = { rideId: '', latitude: '', longitude: '' }
-const emptyAlert: AlertValues = {
-  rideId: '',
-  latitude: '',
-  longitude: '',
-  message: '',
-}
 const emptyReport: ReportValues = { rideId: '', category: '', description: '' }
 
 export default function SafetyCenter() {
@@ -58,12 +37,8 @@ export default function SafetyCenter() {
   const [trips, setTrips] = useState<Trip[]>([])
   const [activeTrips, setActiveTrips] = useState<Trip[]>([])
   const [locations, setLocations] = useState<TripLocation[]>([])
-  const [alerts, setAlerts] = useState<EmergencyAlert[]>([])
   const [reports, setReports] = useState<SafetyReport[]>([])
-  const [lastResponse, setLastResponse] =
-    useState<EmergencyAlertResponse | null>(null)
   const [locationValues, setLocationValues] = useState(emptyLocation)
-  const [alertValues, setAlertValues] = useState(emptyAlert)
   const [reportValues, setReportValues] = useState(emptyReport)
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
@@ -71,9 +46,8 @@ export default function SafetyCenter() {
   const busyRef = useRef<string | null>(null)
 
   const load = useCallback(async () => {
-    const [tripsResult, alertsResult, reportsResult] = await Promise.allSettled([
+    const [tripsResult, reportsResult] = await Promise.allSettled([
       fetchTrips(),
-      fetchMyEmergencyAlerts(),
       fetchMySafetyReports(),
     ])
 
@@ -88,11 +62,6 @@ export default function SafetyCenter() {
           ? current
           : { ...current, rideId: inProgress[0].id },
       )
-      setAlertValues((current) =>
-        current.rideId || inProgress.length === 0
-          ? current
-          : { ...current, rideId: inProgress[0].id },
-      )
       setReportValues((current) =>
         current.rideId || inProgress.length === 0
           ? current
@@ -102,9 +71,6 @@ export default function SafetyCenter() {
       setError(getApiErrorMessage(tripsResult.reason, 'Could not load trips.'))
     }
 
-    if (alertsResult.status === 'fulfilled') {
-      setAlerts(alertsResult.value)
-    }
     if (reportsResult.status === 'fulfilled') {
       setReports(reportsResult.value)
     }
@@ -194,53 +160,6 @@ export default function SafetyCenter() {
     } catch (shareError) {
       notify(
         getApiErrorMessage(shareError, 'We could not share this location.'),
-        'error',
-      )
-    } finally {
-      end()
-    }
-  }
-
-  async function handleSendAlert() {
-    if (!begin('alert')) return
-    try {
-      const coordinates = parseCoordinates(
-        alertValues.latitude,
-        alertValues.longitude,
-      )
-      if (!coordinates.isValid) {
-        notify('Enter both valid latitude (-90 to 90) and longitude (-180 to 180), or leave both blank.', 'error')
-        return
-      }
-      const response = await createEmergencyAlert({
-        ride_id: alertValues.rideId || null,
-        latitude: coordinates.latitude,
-        longitude: coordinates.longitude,
-        message: alertValues.message || null,
-      })
-      setLastResponse(response)
-      setAlertValues({ ...emptyAlert, rideId: alertValues.rideId })
-      notify('SOS alert recorded and shared in the app.', 'success')
-      await load()
-    } catch (alertError) {
-      notify(
-        getApiErrorMessage(alertError, 'We could not record this alert.'),
-        'error',
-      )
-    } finally {
-      end()
-    }
-  }
-
-  async function handleResolve(alert: EmergencyAlert) {
-    if (!begin(`resolve:${alert.id}`)) return
-    try {
-      await resolveEmergencyAlert(alert.id, 'resolved')
-      notify('Alert marked as resolved.', 'success')
-      await load()
-    } catch (resolveError) {
-      notify(
-        getApiErrorMessage(resolveError, 'We could not resolve this alert.'),
         'error',
       )
     } finally {
@@ -410,122 +329,16 @@ export default function SafetyCenter() {
               <div>
                 <h2 className="card-title">SOS alert</h2>
                 <p className="card-description">
-                  Creates a safety alert for you and the participants of the
-                  selected trip.
+                  Use the dedicated SOS page to capture your location, confirm
+                  recipients, and see delivery status.
                 </p>
               </div>
               <ShieldIcon width={20} height={20} />
             </div>
             <div className="form-stack u-mt-5">
-              <Alert variant="info">
-                In-app alert only. No SMS, email or push provider is configured,
-                so trusted contacts are not automatically notified.
-              </Alert>
-              {lastResponse ? (
-                <Alert variant="success">
-                  Alert saved. {lastResponse.in_app_notifications_created} in-app
-                  notification(s) created. External delivery: none.
-                </Alert>
-              ) : null}
-              <div className="field">
-                <label htmlFor="alert-trip" className="field-label">
-                  Related trip (optional)
-                </label>
-                <select
-                  id="alert-trip"
-                  className="field-input"
-                  value={alertValues.rideId}
-                  onChange={(event) =>
-                    setAlertValues({ ...alertValues, rideId: event.target.value })
-                  }
-                >
-                  <option value="">No active trip</option>
-                  {activeTrips.map((trip) => (
-                    <option key={trip.id} value={trip.id}>
-                      {tripLabel(trip)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="coordinate-grid">
-                <TextField
-                  id="alert-latitude"
-                  label="Latitude (optional)"
-                  type="number"
-                  step="any"
-                  value={alertValues.latitude}
-                  onChange={(event) =>
-                    setAlertValues({
-                      ...alertValues,
-                      latitude: event.target.value,
-                    })
-                  }
-                />
-                <TextField
-                  id="alert-longitude"
-                  label="Longitude (optional)"
-                  type="number"
-                  step="any"
-                  value={alertValues.longitude}
-                  onChange={(event) =>
-                    setAlertValues({
-                      ...alertValues,
-                      longitude: event.target.value,
-                    })
-                  }
-                />
-              </div>
-              <TextField
-                id="alert-message"
-                label="What is happening? (optional)"
-                value={alertValues.message}
-                onChange={(event) =>
-                  setAlertValues({ ...alertValues, message: event.target.value })
-                }
-                placeholder="Share a landmark or a short description."
-              />
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => void handleSendAlert()}
-                disabled={busyKey !== null}
-              >
-                {busyKey === 'alert' ? (
-                  <>
-                    <span className="spinner" aria-hidden="true" />
-                    Sending SOS…
-                  </>
-                ) : (
-                  'Send SOS alert'
-                )}
-              </button>
-              {alerts.length > 0 ? (
-                <ul className="account-health-list">
-                  {alerts.map((alert) => (
-                    <li key={alert.id} className="health-row">
-                      <div>
-                        <span className="health-label">{alert.status}</span>
-                        <p className="field-hint u-mt-1">
-                          {alert.message ?? 'No message provided'}
-                        </p>
-                        <span className="health-status">
-                          {formatDateTime(alert.triggered_at)}
-                        </span>
-                      </div>
-                      {alert.status === 'active' ? (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => void handleResolve(alert)}
-                          disabled={busyKey !== null}
-                        >
-                          Mark resolved
-                        </button>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
+              <Link className="btn btn-danger" to="/safety/sos">
+                Open SOS Emergency
+              </Link>
             </div>
           </section>
 

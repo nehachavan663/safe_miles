@@ -72,6 +72,7 @@ def register_user(db: Session, payload: UserRegister) -> User:
         username=payload.username,
         email=payload.email,
         password_hash=hash_password(payload.password),
+        gender=payload.gender,
         is_active=True,
     )
 

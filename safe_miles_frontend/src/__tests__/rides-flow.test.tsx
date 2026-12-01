@@ -13,6 +13,7 @@ import { testUser } from '../test/fixtures'
 import type {
   LocationSuggestion,
   Ride,
+  RideFilters,
   RideMatch,
   RideMatchSearch,
   RideMatchesResponse,
@@ -186,6 +187,26 @@ const otherRide: Ride = {
   driver: otherDriver,
 }
 
+const nearbyDriver = {
+  id: 'driver-3',
+  full_name: 'Priya Shah',
+  username: 'priya.shah',
+}
+
+const nearbyRide: Ride = {
+  ...ride,
+  id: 'ride-nearby',
+  driver_id: nearbyDriver.id,
+  origin_name: 'Indiranagar, Bengaluru',
+  destination_name: 'Koramangala, Bengaluru',
+  vehicle_make: 'Tata',
+  vehicle_type: 'car',
+  vehicle_plate: 'KA06EF9012',
+  driver: nearbyDriver,
+  pickup_distance_km: 0.3,
+  destination_distance_km: 0.5,
+}
+
 const cancelledRide: Ride = {
   ...ride,
   id: 'ride-2',
@@ -295,7 +316,11 @@ describe('ride discovery and offering', () => {
     authMocks.fetchCurrentUser.mockResolvedValue(testUser)
     rideMocks.fetchRides.mockResolvedValue({ items: [ride], total: 1 })
     rideMocks.fetchMyRides.mockResolvedValue({ items: [], total: 0 })
-    rideMocks.fetchAllRides.mockResolvedValue({ items: [], total: 0 })
+    rideMocks.fetchAllRides.mockImplementation(async (filters?: RideFilters) =>
+      filters?.pickup_latitude
+        ? { items: [nearbyRide], total: 1 }
+        : { items: [ride], total: 1 },
+    )
     rideMocks.createRide.mockResolvedValue(ride)
     rideMocks.updateRide.mockResolvedValue(ride)
     rideMocks.cancelRide.mockResolvedValue({ ...ride, status: 'cancelled' })
@@ -393,7 +418,7 @@ describe('ride discovery and offering', () => {
         desired_departure_time: new Date('2030-01-01T10:00').toISOString(),
         time_flexibility_minutes: 30,
         seats_required: 1,
-        women_only: true,
+        women_only: false,
       }),
     )
 
@@ -440,13 +465,13 @@ describe('ride discovery and offering', () => {
     await screen.findByRole('heading', { name: /browse upcoming rides/i })
     await selectFindTrip(user)
     await user.click(screen.getByRole('button', { name: /search rides/i }))
-    expect(await screen.findByRole('heading', { name: /recommended matches/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /best matches/i })).toBeInTheDocument()
 
     await user.click(
       screen.getByRole('button', { name: /clear pickup location/i }),
     )
     expect(
-      screen.queryByRole('heading', { name: /recommended matches/i }),
+      screen.queryByRole('heading', { name: /best matches/i }),
     ).not.toBeInTheDocument()
     expect(
       await screen.findByRole('heading', { name: /all available rides/i }),
@@ -474,7 +499,7 @@ describe('ride discovery and offering', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Meera Nair')).toBeInTheDocument()
     expect(
-      screen.queryByRole('heading', { name: /recommended matches/i }),
+      screen.queryByRole('heading', { name: /best matches/i }),
     ).not.toBeInTheDocument()
   })
 
@@ -501,6 +526,11 @@ describe('ride discovery and offering', () => {
     expect(otherCard).not.toBeNull()
     expect(
       within(ownCard as HTMLElement).getByText('Your ride'),
+    ).toBeInTheDocument()
+    expect(
+      within(ownCard as HTMLElement).getByText(
+        /your own ride is shown for awareness only and cannot be booked/i,
+      ),
     ).toBeInTheDocument()
     expect(
       within(ownCard as HTMLElement).queryByRole('button', {
@@ -545,15 +575,20 @@ describe('ride discovery and offering', () => {
     expect(
       within(yourSection).queryByText('Arjun Rao'),
     ).not.toBeInTheDocument()
-    expect(rideMocks.fetchAllRides).toHaveBeenCalledWith({ limit: 100 })
+    expect(rideMocks.fetchAllRides).toHaveBeenCalledWith({
+      min_available_seats: 1,
+      limit: 100,
+    })
   })
 
   it('shows an actionable error and recovers on retry', async () => {
     const user = userEvent.setup()
-    rideMocks.fetchRides
+    rideMocks.fetchAllRides
+      .mockResolvedValueOnce({ items: [ride], total: 1 })
       .mockResolvedValueOnce({ items: [ride], total: 1 })
       .mockRejectedValueOnce(new Error('Network down'))
       .mockResolvedValueOnce({ items: [ride], total: 1 })
+      .mockResolvedValueOnce({ items: [], total: 0 })
     rideMocks.fetchRideMatches
       .mockRejectedValueOnce(new Error('Network down'))
       .mockResolvedValueOnce({
@@ -570,11 +605,136 @@ describe('ride discovery and offering', () => {
     await user.click(screen.getByRole('button', { name: /search rides/i }))
 
     expect(
-      await screen.findByText(/we could not find matching rides/i),
+      await screen.findByText(/we could not load ride results/i),
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /try again/i }))
     expect(await screen.findByText('Meera Nair')).toBeInTheDocument()
     expect(rideMocks.fetchRideMatches).toHaveBeenCalledTimes(2)
+  })
+
+  it('separates and deduplicates matched, nearby and other rides', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchAllRides.mockImplementation(async (filters?: RideFilters) =>
+      filters?.pickup_latitude
+        ? { items: [ride, nearbyRide], total: 2 }
+        : { items: [ride, otherRide], total: 2 },
+    )
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    await selectFindTrip(user)
+    await user.click(screen.getByRole('button', { name: /search rides/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /best matches/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: /nearby rides/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: /other eligible rides/i }),
+    ).toBeInTheDocument()
+
+    const matchedCard = screen.getByText('Meera Nair').closest('article')
+    const nearbyCard = screen.getByText('Priya Shah').closest('article')
+    const otherCard = screen.getByText('Arjun Rao').closest('article')
+    expect(matchedCard).not.toBeNull()
+    expect(nearbyCard).not.toBeNull()
+    expect(otherCard).not.toBeNull()
+    expect(
+      within(matchedCard as HTMLElement).getByText(/compatibility/i),
+    ).toBeInTheDocument()
+    expect(
+      within(nearbyCard as HTMLElement).getByText(
+        'Pickup 0.3 km away · Destination 0.5 km away',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(nearbyCard as HTMLElement).getByText(
+        /pickup, destination and route direction are compatible/i,
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(otherCard as HTMLElement).getByText(
+        /available, but the departure time is outside your selected window/i,
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByText(new RegExp(String(ride.vehicle_plate))),
+    ).toHaveLength(1)
+    expect(
+      screen.getAllByText(new RegExp(String(nearbyRide.vehicle_plate))),
+    ).toHaveLength(1)
+    expect(
+      screen.getAllByText(new RegExp(String(otherRide.vehicle_plate))),
+    ).toHaveLength(1)
+    expect(rideMocks.fetchAllRides).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pickup_latitude: pickupSuggestion.latitude,
+        pickup_longitude: pickupSuggestion.longitude,
+        destination_latitude: destinationSuggestion.latitude,
+        destination_longitude: destinationSuggestion.longitude,
+      }),
+    )
+  })
+
+  it('marks the current user ride as non-bookable in search results', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchRideMatches.mockResolvedValue({
+      matches: [],
+      total_matches: 0,
+      candidates_evaluated: 1,
+      search: matchSearch,
+    })
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    await selectFindTrip(user)
+    await user.click(screen.getByRole('button', { name: /search rides/i }))
+
+    const ownCard = await screen.findByText('Meera Nair').then(
+      (element) => element.closest('article') as HTMLElement,
+    )
+    expect(within(ownCard).getByText('Your ride')).toBeInTheDocument()
+    expect(
+      within(ownCard).getByText(
+        /your own ride is shown for awareness only and cannot be booked/i,
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(ownCard).queryByRole('button', { name: /request to join/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('clears stale ride groups when a nearby lookup fails', async () => {
+    const user = userEvent.setup()
+    rideMocks.fetchAllRides.mockImplementation(async (filters?: RideFilters) => {
+      if (filters?.pickup_latitude) throw new Error('Network down')
+      return { items: [ride], total: 1 }
+    })
+    window.history.pushState({}, '', '/rides')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /browse upcoming rides/i })
+    expect(await screen.findByText('Meera Nair')).toBeInTheDocument()
+    await selectFindTrip(user)
+    await user.click(screen.getByRole('button', { name: /search rides/i }))
+
+    expect(
+      await screen.findByText(/we could not load ride results/i),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Meera Nair')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: /best matches/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: /nearby rides/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: /all available rides/i }),
+    ).not.toBeInTheDocument()
   })
 
   it('sends a single match request for rapid search clicks', async () => {
@@ -612,7 +772,7 @@ describe('ride discovery and offering', () => {
         expect.objectContaining({
           time_flexibility_minutes: 60,
           seats_required: 2,
-          women_only: false,
+          women_only: true,
         }),
       ),
     )
@@ -719,9 +879,8 @@ describe('ride discovery and offering', () => {
           available_seats: 2,
           price_per_seat: 250,
           women_only: true,
-                    vehicle_make: 'Honda',
-            vehicle_type: 'car',
-
+          vehicle_make: 'Honda',
+          vehicle_type: 'car',
           vehicle_plate: null,
         }),
       ),
@@ -1313,74 +1472,32 @@ describe('ride discovery and offering', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('publishes an open ride when the user is not women-only eligible', async () => {
-    const user = userEvent.setup()
+  it('redirects ineligible users away from offering rides', async () => {
     authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
-    rideMocks.fetchMyRides.mockResolvedValue({ items: [], total: 0 })
     window.history.pushState({}, '', '/rides/offer')
     render(<App />)
 
-    await screen.findByRole('heading', {
-      name: /publish a ride/i,
-    })
-
-    const womenOnly = screen.getByRole('checkbox', {
-      name: /women-only ride/i,
-    })
-    expect(womenOnly).toBeDisabled()
-    expect(womenOnly).not.toBeChecked()
     expect(
-      screen.getByText(/published as an open ride/i),
+      await screen.findByRole('heading', { name: /access is restricted/i }),
     ).toBeInTheDocument()
-
-    await selectSearchLocation(
-      user,
-      'Pickup location',
-      'Indiranagar',
-      'Indiranagar',
-    )
-    await selectSearchLocation(
-      user,
-      'Destination location',
-      'Koramangala',
-      'Koramangala',
-    )
-    fireEvent.change(screen.getByLabelText('Departure'), {
-      target: { value: '2030-01-01T10:00' },
-    })
-    await user.type(screen.getByLabelText('Vehicle make'), 'Honda')
-    await user.selectOptions(screen.getByLabelText('Vehicle type'), 'car')
-    await user.click(screen.getByRole('button', { name: /publish ride/i }))
-
-    await waitFor(() =>
-      expect(rideMocks.createRide).toHaveBeenCalledWith(
-        expect.objectContaining({ women_only: false }),
+    expect(
+      screen.getByText(
+        'Sorry, Safe Miles is currently available only to women.',
       ),
-    )
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/restricted')
+    expect(rideMocks.createRide).not.toHaveBeenCalled()
   })
 
-  it('searches open rides when the user is not women-only eligible', async () => {
-    const user = userEvent.setup()
+  it('redirects ineligible users away from ride search', async () => {
     authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
     window.history.pushState({}, '', '/rides')
     render(<App />)
 
-    await screen.findByRole('heading', { name: /browse upcoming rides/i })
-
-    const womenOnly = screen.getByRole('checkbox', {
-      name: /women-only rides only/i,
-    })
-    expect(womenOnly).toBeDisabled()
-    expect(womenOnly).not.toBeChecked()
-    expect(screen.getByText(/open rides are searched instead/i)).toBeInTheDocument()
-
-    await selectFindTrip(user)
-    await user.click(screen.getByRole('button', { name: /search rides/i }))
-
-    await waitFor(() =>
-      expect(rideMocks.fetchRideMatches).toHaveBeenCalledWith(
-        expect.objectContaining({ women_only: false }),
-      ),
-    )
+    expect(
+      await screen.findByRole('heading', { name: /access is restricted/i }),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/restricted')
+    expect(rideMocks.fetchRideMatches).not.toHaveBeenCalled()
   })
 })

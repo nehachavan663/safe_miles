@@ -66,9 +66,39 @@ describe('public pages', () => {
     expect(screen.getByText('Enter your email address.')).toBeInTheDocument()
     expect(screen.getByText('Create a password.')).toBeInTheDocument()
     expect(screen.getByText('Confirm your password.')).toBeInTheDocument()
+    expect(screen.getByText('Select your gender.')).toBeInTheDocument()
     expect(
       screen.getByText(/please accept the terms and privacy notice/i),
     ).toBeInTheDocument()
+  })
+
+  it('allows only female registration', async () => {
+    const user = userEvent.setup()
+    const register = vi.fn()
+    renderPage(<Register />, makeAuth({ register }), ['/register'])
+
+    await user.selectOptions(screen.getByLabelText('Gender'), 'man')
+    await user.click(screen.getByRole('button', { name: /create account/i }))
+
+    expect(
+      screen.getByText(
+        'Sorry, Safe Miles is currently available only to women.',
+      ),
+    ).toBeInTheDocument()
+    expect(register).not.toHaveBeenCalled()
+
+    await user.selectOptions(
+      screen.getByLabelText('Gender'),
+      'prefer_not_to_say',
+    )
+    await user.click(screen.getByRole('button', { name: /create account/i }))
+
+    expect(
+      screen.getAllByText(
+        'Sorry, Safe Miles is currently available only to women.',
+      ).length,
+    ).toBeGreaterThan(0)
+    expect(register).not.toHaveBeenCalled()
   })
 
   it('rejects weak and mismatched registration passwords', async () => {

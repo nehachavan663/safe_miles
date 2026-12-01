@@ -285,7 +285,7 @@ export default function Profile() {
                   onChange={(event) => setField('gender', event.target.value)}
                   disabled={isSaving}
                 >
-                  <option value="">Prefer not to say</option>
+                  <option value="">Select gender</option>
                   {GENDER_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}

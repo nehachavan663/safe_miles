@@ -120,6 +120,8 @@ const alert: EmergencyAlert = {
   ride_id: activeTrip.id,
   latitude: '12.971600',
   longitude: '77.641200',
+  location_recorded_at: '2026-11-29T10:10:00Z',
+  location_accuracy: '25.00',
   message: 'Need help',
   status: 'active',
   triggered_at: '2026-11-29T10:10:00Z',
@@ -130,6 +132,11 @@ const alertResponse: EmergencyAlertResponse = {
   alert,
   in_app_notifications_created: 2,
   external_delivery: 'none',
+  delivery_mode: 'disabled',
+  deliveries: [],
+  location_available: true,
+  location_note: null,
+  is_stale: false,
 }
 
 const report: SafetyReport = {
@@ -221,9 +228,7 @@ describe('safety, ratings and moderation pages', () => {
     )
   })
 
-  it('records an SOS alert without claiming external delivery', async () => {
-    const user = userEvent.setup()
-    tripMocks.fetchTrips.mockResolvedValue([activeTrip])
+  it('links to the dedicated SOS page instead of duplicating the alert form', async () => {
     window.history.pushState({}, '', '/safety')
     render(<App />)
 
@@ -231,22 +236,9 @@ describe('safety, ratings and moderation pages', () => {
       await screen.findByRole('heading', { name: /safety & emergency/i }),
     ).toBeInTheDocument()
     expect(
-      await screen.findByText(/no sms, email or push provider is configured/i),
-    ).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'Send SOS alert' }))
-
-    await waitFor(() =>
-      expect(safetyMocks.createEmergencyAlert).toHaveBeenCalledWith({
-        ride_id: activeTrip.id,
-        latitude: null,
-        longitude: null,
-        message: null,
-      }),
-    )
-    expect(
-      await screen.findByText(/external delivery: none/i),
-    ).toBeInTheDocument()
+      await screen.findByRole('link', { name: /open sos emergency/i }),
+    ).toHaveAttribute('href', '/safety/sos')
+    expect(safetyMocks.createEmergencyAlert).not.toHaveBeenCalled()
   })
 
   it('submits a rating for a completed trip participant', async () => {

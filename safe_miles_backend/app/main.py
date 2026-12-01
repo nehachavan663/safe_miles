@@ -1,7 +1,8 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.core.dependencies import require_women_only_platform_access
 from app.routers import (
     admin,
     auth,
@@ -19,6 +20,7 @@ from app.routers import (
 )
 
 API_V1_PREFIX = "/api/v1"
+WOMEN_ONLY_ACCESS_DEPENDENCIES = [Depends(require_women_only_platform_access)]
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -37,15 +39,45 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(auth.router, prefix=API_V1_PREFIX)
 app.include_router(users.router, prefix=API_V1_PREFIX)
-app.include_router(rides.router, prefix=API_V1_PREFIX)
-app.include_router(bookings.router, prefix=API_V1_PREFIX)
-app.include_router(notifications.router, prefix=API_V1_PREFIX)
-app.include_router(trips.router, prefix=API_V1_PREFIX)
-app.include_router(trip_locations.router, prefix=API_V1_PREFIX)
-app.include_router(trusted_contacts.router, prefix=API_V1_PREFIX)
-app.include_router(emergency_alerts.router, prefix=API_V1_PREFIX)
-app.include_router(ratings.router, prefix=API_V1_PREFIX)
-app.include_router(safety_reports.router, prefix=API_V1_PREFIX)
+app.include_router(
+    rides.router, prefix=API_V1_PREFIX, dependencies=WOMEN_ONLY_ACCESS_DEPENDENCIES
+)
+app.include_router(
+    bookings.router,
+    prefix=API_V1_PREFIX,
+    dependencies=WOMEN_ONLY_ACCESS_DEPENDENCIES,
+)
+app.include_router(
+    notifications.router,
+    prefix=API_V1_PREFIX,
+    dependencies=WOMEN_ONLY_ACCESS_DEPENDENCIES,
+)
+app.include_router(
+    trips.router, prefix=API_V1_PREFIX, dependencies=WOMEN_ONLY_ACCESS_DEPENDENCIES
+)
+app.include_router(
+    trip_locations.router,
+    prefix=API_V1_PREFIX,
+    dependencies=WOMEN_ONLY_ACCESS_DEPENDENCIES,
+)
+app.include_router(
+    trusted_contacts.router,
+    prefix=API_V1_PREFIX,
+    dependencies=WOMEN_ONLY_ACCESS_DEPENDENCIES,
+)
+app.include_router(
+    emergency_alerts.router,
+    prefix=API_V1_PREFIX,
+    dependencies=WOMEN_ONLY_ACCESS_DEPENDENCIES,
+)
+app.include_router(
+    ratings.router, prefix=API_V1_PREFIX, dependencies=WOMEN_ONLY_ACCESS_DEPENDENCIES
+)
+app.include_router(
+    safety_reports.router,
+    prefix=API_V1_PREFIX,
+    dependencies=WOMEN_ONLY_ACCESS_DEPENDENCIES,
+)
 app.include_router(admin.router, prefix=API_V1_PREFIX)
 
 

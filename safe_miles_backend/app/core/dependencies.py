@@ -9,8 +9,12 @@ from app.core.security import decode_access_token, tokens_match
 from app.database.connection import get_db
 from app.models.enums import UserRole
 from app.models.user import User
+from app.services.matching_service import is_women_only_eligible
 
 UNAUTHORIZED_HEADERS = {"WWW-Authenticate": "Bearer"}
+WOMEN_ONLY_PLATFORM_MESSAGE = (
+    "Sorry, Safe Miles is currently available only to women."
+)
 
 
 def _extract_access_token(request: Request) -> str | None:
@@ -125,6 +129,20 @@ def require_admin_for_mutation(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Administrator access is required.",
+        )
+    return current_user
+
+
+def require_women_only_platform_access(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> User:
+    """Allow admins and women-only eligible users into protected features."""
+    if current_user.role == UserRole.ADMIN:
+        return current_user
+    if not is_women_only_eligible(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=WOMEN_ONLY_PLATFORM_MESSAGE,
         )
     return current_user
 

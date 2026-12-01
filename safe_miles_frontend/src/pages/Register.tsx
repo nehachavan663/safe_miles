@@ -10,6 +10,7 @@ import { useAuth } from '../hooks/useAuth'
 import { getApiErrorMessage } from '../services/api'
 import type { RegisterFormValues } from '../utils/validation'
 import {
+  GENDER_OPTIONS,
   getPasswordRequirements,
   normalizeEmail,
   normalizeFullName,
@@ -19,6 +20,7 @@ import {
   validateFullName,
   validatePassword,
   validateRegisterForm,
+  validateRegistrationGender,
   validateUsername,
 } from '../utils/validation'
 import type { FieldErrors } from '../utils/validation'
@@ -29,6 +31,7 @@ const initialValues: RegisterFormValues = {
   email: '',
   password: '',
   confirmPassword: '',
+  gender: '',
   acceptTerms: false,
 }
 
@@ -109,6 +112,9 @@ export default function Register() {
           values.confirmPassword,
         )
         break
+      case 'gender':
+        message = validateRegistrationGender(values.gender)
+        break
       case 'acceptTerms':
         if (!values.acceptTerms) {
           message = 'Please accept the terms and privacy notice.'
@@ -148,6 +154,7 @@ export default function Register() {
         email: normalizeEmail(values.email),
         password: values.password,
         confirm_password: values.confirmPassword,
+        gender: values.gender,
         accept_terms: values.acceptTerms,
       })
 
@@ -232,6 +239,39 @@ export default function Register() {
               disabled={isSubmitting}
               required
             />
+
+            <div className="field">
+              <label className="field-label" htmlFor="gender">
+                Gender
+              </label>
+              <select
+                id="gender"
+                className={`field-input${errors.gender ? ' has-error' : ''}`.trim()}
+                value={values.gender}
+                onChange={(event) => setField('gender', event.target.value)}
+                onBlur={() => validateField('gender')}
+                disabled={isSubmitting}
+                aria-invalid={errors.gender ? 'true' : undefined}
+                aria-describedby={errors.gender ? 'gender-error' : undefined}
+                required
+              >
+                <option value="">Select gender</option>
+                {GENDER_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <p className="field-hint">
+                Safe Miles is currently available only to women. Your gender is
+                self-declared and is not verified.
+              </p>
+              {errors.gender ? (
+                <p id="gender-error" role="alert" className="field-error">
+                  {errors.gender}
+                </p>
+              ) : null}
+            </div>
 
             <div className="form-grid">
               <PasswordField

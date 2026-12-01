@@ -26,7 +26,7 @@ def test_registration_returns_extended_profile_fields(
 ) -> None:
     body = registered_user
     assert body["phone"] is None
-    assert body["gender"] is None
+    assert body["gender"] == "woman"
     assert body["date_of_birth"] is None
     assert body["role"] == "passenger"
 

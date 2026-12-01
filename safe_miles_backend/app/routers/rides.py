@@ -1,5 +1,5 @@
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -15,6 +15,7 @@ from app.services.matching_service import (
     match_rides,
 )
 from app.services.ride_service import (
+    InvalidRideSearchError,
     InvalidRideStateError,
     RideForbiddenError,
     RideNotFoundError,
@@ -25,7 +26,7 @@ from app.services.ride_service import (
     get_ride,
     hide_ride_from_owner,
     list_driver_rides,
-    list_rides,
+    list_rides_page,
     update_ride,
 )
 
@@ -58,10 +59,64 @@ def create_ride_endpoint(
     return RideRead.model_validate(ride)
 
 
+def _build_ride_list(
+    db: Session,
+    current_user,
+    *,
+    exclude_current_user: bool,
+    origin: str | None,
+    destination: str | None,
+    departure_date: date | None,
+    departure_after: datetime | None,
+    departure_before: datetime | None,
+    women_only: bool | None,
+    min_available_seats: int,
+    pickup_latitude: float | None,
+    pickup_longitude: float | None,
+    destination_latitude: float | None,
+    destination_longitude: float | None,
+    pickup_radius_km: float | None,
+    destination_radius_km: float | None,
+    limit: int,
+    offset: int,
+) -> RideList:
+    try:
+        items, total = list_rides_page(
+            db,
+            exclude_driver_id=current_user.id if exclude_current_user else None,
+            origin=origin,
+            destination=destination,
+            departure_date=departure_date,
+            departure_after=departure_after,
+            departure_before=departure_before,
+            women_only=women_only,
+            min_available_seats=min_available_seats,
+            viewer=current_user,
+            pickup_latitude=pickup_latitude,
+            pickup_longitude=pickup_longitude,
+            destination_latitude=destination_latitude,
+            destination_longitude=destination_longitude,
+            pickup_radius_km=pickup_radius_km,
+            destination_radius_km=destination_radius_km,
+            limit=limit,
+            offset=offset,
+        )
+    except InvalidRideSearchError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    return RideList(
+        items=[RideRead.model_validate(item) for item in items],
+        total=total,
+    )
+
+
 @router.get(
     "",
     response_model=RideList,
-    summary="Find upcoming scheduled rides",
+    summary="Find upcoming scheduled rides from other accounts",
 )
 def list_rides_endpoint(
     current_user: CurrentUser,
@@ -69,26 +124,42 @@ def list_rides_endpoint(
     origin: Annotated[str | None, Query(max_length=255)] = None,
     destination: Annotated[str | None, Query(max_length=255)] = None,
     departure_date: Annotated[date | None, Query()] = None,
+    departure_after: Annotated[datetime | None, Query()] = None,
+    departure_before: Annotated[datetime | None, Query()] = None,
     women_only: Annotated[bool | None, Query()] = None,
     min_available_seats: Annotated[int, Query(ge=1, le=8)] = 1,
+    pickup_latitude: Annotated[float | None, Query(ge=-90, le=90)] = None,
+    pickup_longitude: Annotated[float | None, Query(ge=-180, le=180)] = None,
+    destination_latitude: Annotated[float | None, Query(ge=-90, le=90)] = None,
+    destination_longitude: Annotated[
+        float | None, Query(ge=-180, le=180)
+    ] = None,
+    pickup_radius_km: Annotated[float | None, Query(ge=0.1, le=100)] = None,
+    destination_radius_km: Annotated[
+        float | None, Query(ge=0.1, le=100)
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> RideList:
-    items = list_rides(
+    return _build_ride_list(
         db,
-        exclude_driver_id=current_user.id,
+        current_user,
+        exclude_current_user=True,
         origin=origin,
         destination=destination,
         departure_date=departure_date,
+        departure_after=departure_after,
+        departure_before=departure_before,
         women_only=women_only,
         min_available_seats=min_available_seats,
-        viewer=current_user,
+        pickup_latitude=pickup_latitude,
+        pickup_longitude=pickup_longitude,
+        destination_latitude=destination_latitude,
+        destination_longitude=destination_longitude,
+        pickup_radius_km=pickup_radius_km,
+        destination_radius_km=destination_radius_km,
         limit=limit,
         offset=offset,
-    )
-    return RideList(
-        items=[RideRead.model_validate(item) for item in items],
-        total=len(items),
     )
 
 
@@ -120,25 +191,42 @@ def list_all_rides_endpoint(
     origin: Annotated[str | None, Query(max_length=255)] = None,
     destination: Annotated[str | None, Query(max_length=255)] = None,
     departure_date: Annotated[date | None, Query()] = None,
+    departure_after: Annotated[datetime | None, Query()] = None,
+    departure_before: Annotated[datetime | None, Query()] = None,
     women_only: Annotated[bool | None, Query()] = None,
     min_available_seats: Annotated[int, Query(ge=1, le=8)] = 1,
+    pickup_latitude: Annotated[float | None, Query(ge=-90, le=90)] = None,
+    pickup_longitude: Annotated[float | None, Query(ge=-180, le=180)] = None,
+    destination_latitude: Annotated[float | None, Query(ge=-90, le=90)] = None,
+    destination_longitude: Annotated[
+        float | None, Query(ge=-180, le=180)
+    ] = None,
+    pickup_radius_km: Annotated[float | None, Query(ge=0.1, le=100)] = None,
+    destination_radius_km: Annotated[
+        float | None, Query(ge=0.1, le=100)
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> RideList:
-    items = list_rides(
+    return _build_ride_list(
         db,
+        current_user,
+        exclude_current_user=False,
         origin=origin,
         destination=destination,
         departure_date=departure_date,
+        departure_after=departure_after,
+        departure_before=departure_before,
         women_only=women_only,
         min_available_seats=min_available_seats,
-        viewer=current_user,
+        pickup_latitude=pickup_latitude,
+        pickup_longitude=pickup_longitude,
+        destination_latitude=destination_latitude,
+        destination_longitude=destination_longitude,
+        pickup_radius_km=pickup_radius_km,
+        destination_radius_km=destination_radius_km,
         limit=limit,
         offset=offset,
-    )
-    return RideList(
-        items=[RideRead.model_validate(item) for item in items],
-        total=len(items),
     )
 
 

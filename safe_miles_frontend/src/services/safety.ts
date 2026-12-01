@@ -1,10 +1,13 @@
 import { api } from './api'
 import type {
   EmergencyAlert,
+  EmergencyAlertDetail,
   EmergencyAlertPayload,
   EmergencyAlertResponse,
   EmergencyAlertStatus,
   LatestTripLocations,
+  SosDeliveryRecord,
+  SosLocationInfo,
   SafetyReport,
   SafetyReportPayload,
   SafetyReportReviewStatus,
@@ -81,6 +84,40 @@ export async function createEmergencyAlert(
 
 export async function fetchMyEmergencyAlerts(): Promise<EmergencyAlert[]> {
   const response = await api.get<EmergencyAlert[]>('/emergency-alerts/me')
+  return response.data
+}
+
+export async function fetchActiveEmergencyAlert(): Promise<EmergencyAlertDetail | null> {
+  const response = await api.get<EmergencyAlertDetail | null>(
+    '/emergency-alerts/active',
+  )
+  return response.data
+}
+
+export async function fetchEmergencyAlertDetail(
+  alertId: string,
+): Promise<EmergencyAlertDetail> {
+  const response = await api.get<EmergencyAlertDetail>(
+    `/emergency-alerts/${alertId}`,
+  )
+  return response.data
+}
+
+export async function fetchEmergencyAlertDeliveries(
+  alertId: string,
+): Promise<SosDeliveryRecord[]> {
+  const response = await api.get<SosDeliveryRecord[]>(
+    `/emergency-alerts/${alertId}/deliveries`,
+  )
+  return response.data
+}
+
+export async function fetchEmergencyAlertLocation(
+  alertId: string,
+): Promise<SosLocationInfo> {
+  const response = await api.get<SosLocationInfo>(
+    `/emergency-alerts/${alertId}/location`,
+  )
   return response.data
 }
 

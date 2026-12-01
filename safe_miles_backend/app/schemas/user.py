@@ -17,6 +17,7 @@ from app.models.enums import UserRole
 USERNAME_PATTERN = re.compile(r"^[a-z0-9_.]{3,30}$")
 PHONE_PATTERN = re.compile(r"^\+?[0-9]{7,20}$")
 GENDERS = {"woman", "man", "non_binary", "prefer_not_to_say"}
+REGISTRATION_GENDERS = frozenset({"woman", "man", "prefer_not_to_say"})
 
 
 def normalize_email(value: str) -> str:
@@ -48,6 +49,7 @@ class UserRegister(BaseModel):
     email: EmailStr = Field(max_length=255)
     password: str = Field(min_length=8, max_length=128)
     confirm_password: str = Field(min_length=8, max_length=128)
+    gender: str = Field(min_length=1, max_length=30)
     accept_terms: bool
 
     @field_validator("full_name")
@@ -81,6 +83,18 @@ class UserRegister(BaseModel):
     def validate_password(cls, value: str) -> str:
         validate_password_strength(value)
         return value
+
+    @field_validator("gender")
+    @classmethod
+    def validate_gender(cls, value: str) -> str:
+        normalized = normalize_gender(value)
+        if not normalized:
+            raise ValueError("Gender is required.")
+        if normalized not in REGISTRATION_GENDERS:
+            raise ValueError(
+                "Gender must be one of: woman, man, prefer_not_to_say."
+            )
+        return normalized
 
     @field_validator("accept_terms")
     @classmethod
