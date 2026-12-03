@@ -100,7 +100,6 @@ export default function Profile() {
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    console.log('PROFILE handleSubmit', values.gender, user?.gender, 'isDirty', isDirty)
     event.preventDefault()
     if (isSaving || !isDirty) return
 
@@ -146,9 +145,7 @@ export default function Profile() {
         payload.date_of_birth = values.dateOfBirth || null
       }
 
-      console.log('PROFILE about to updateProfile', updateProfile.toString())
-      const updated = await updateProfile(payload).then(r=>{console.log('THEN', r.gender); return r;}).catch(e=>{console.log('CATCH', e); throw e;})
-      console.log('PROFILE updateProfile done')
+      const updated = await updateProfile(payload)
       setValues({
         fullName: updated.full_name,
         username: updated.username,
@@ -157,6 +154,8 @@ export default function Profile() {
         dateOfBirth: updated.date_of_birth ?? '',
       })
       setSuccessMessage('Your profile has been updated.')
+      window.location.assign('/rides')
+      return
     } catch (error) {
       setServerError(
         getApiErrorMessage(

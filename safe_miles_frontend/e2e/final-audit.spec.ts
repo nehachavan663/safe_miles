@@ -158,7 +158,7 @@ test.describe('final audit', () => {
     await expect(page.getByText(RESTRICTION)).toBeVisible()
     const me = await page.request.get('/api/v1/users/me')
     expect(me.status()).toBe(200)
-    for (const path of ['/api/v1/rides', '/api/v1/bookings', '/api/v1/notifications', '/api/v1/trips', '/api/v1/trusted-contacts', '/api/v1/emergency-alerts/me', '/api/v1/safety-reports/me', '/api/v1/ratings/written']) {
+    for (const path of ['/api/v1/rides', '/api/v1/rides/bookings/mine', '/api/v1/notifications', '/api/v1/trips', '/api/v1/trusted-contacts', '/api/v1/emergency-alerts/me', '/api/v1/safety-reports/me', '/api/v1/ratings/me/written']) {
       const r = await page.request.get(path)
       expect(r.status(), path).toBe(403)
       expect((await r.json()).detail, path).toBe(RESTRICTION)

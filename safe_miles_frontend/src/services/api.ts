@@ -26,7 +26,6 @@ function fetchCsrfToken(): Promise<string> {
 }
 
 api.interceptors.request.use(async (config) => {
-  console.log('INTERCEPTOR', config.method, config.url)
   const method = (config.method ?? 'get').toLowerCase()
 
   if (UNSAFE_METHODS.has(method)) {
