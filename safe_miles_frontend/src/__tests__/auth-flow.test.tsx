@@ -73,6 +73,7 @@ describe('authentication flows', () => {
     await user.type(screen.getByLabelText('Email address'), 'Aarohi@Example.com')
     await user.type(screen.getByLabelText('Password'), 'StrongPass1!')
     await user.type(screen.getByLabelText('Confirm password'), 'StrongPass1!')
+    await user.selectOptions(screen.getByLabelText('Gender'), 'woman')
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: /create account/i }))
 
@@ -85,6 +86,7 @@ describe('authentication flows', () => {
       email: 'aarohi@example.com',
       password: 'StrongPass1!',
       confirm_password: 'StrongPass1!',
+      gender: 'woman',
       accept_terms: true,
     })
 
@@ -237,5 +239,61 @@ describe('authentication flows', () => {
         name: 'Trusted Contacts',
       }),
     ).toHaveAttribute('href', '/trusted-contacts')
+  })
+
+  it('shows the full dashboard navigation for any gender', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
+    window.history.pushState({}, '', '/dashboard')
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: /welcome back, aarohi/i }),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/dashboard')
+
+    const aside = document.querySelector('aside')
+    expect(aside).not.toBeNull()
+    expect(
+      within(aside as HTMLElement).getByRole('link', { name: 'Dashboard' }),
+    ).toHaveAttribute('href', '/dashboard')
+    expect(
+      within(aside as HTMLElement).getByRole('link', {
+        name: 'SOS Emergency',
+      }),
+    ).toHaveAttribute('href', '/safety/sos')
+    expect(
+      within(aside as HTMLElement).getByRole('link', {
+        name: 'Trusted Contacts',
+      }),
+    ).toHaveAttribute('href', '/trusted-contacts')
+  })
+
+  it('opens safety routes for users with no declared gender', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue({
+      ...testUser,
+      gender: null,
+    })
+    window.history.pushState({}, '', '/safety/sos')
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: /sos emergency/i }),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/safety/sos')
+  })
+
+  it('shows the dashboard to admins regardless of gender', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue({
+      ...testUser,
+      role: 'admin',
+      gender: null,
+    })
+    window.history.pushState({}, '', '/dashboard')
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: /welcome back, aarohi/i }),
+    ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/dashboard')
   })
 })

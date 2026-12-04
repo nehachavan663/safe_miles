@@ -1,11 +1,15 @@
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.enums import VerificationSubmissionStatus, str_enum
+
+if TYPE_CHECKING:
+    from app.models.user import User
 
 
 class VerificationSubmission(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -36,9 +40,7 @@ class VerificationSubmission(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     reviewed_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    reviewed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User"] = relationship(
         back_populates="verification_submissions",

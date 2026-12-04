@@ -4,11 +4,16 @@ import {
   type APIResponse,
   type Browser,
   type BrowserContext,
+  type Locator,
   type Page,
 } from '@playwright/test'
 
+import {
+  registerAndLogin,
+  setGender,
+} from './support/registration.js'
+
 const BASE_URL = 'http://127.0.0.1:5173'
-const PASSWORD = 'StrongPass1!'
 
 type RideRoute = {
   origin: string
@@ -18,7 +23,7 @@ type RideRoute = {
   seats: number
   price: number
   make: string
-  model: string
+  type: 'car' | 'van'
 }
 
 const ROUTE_A: RideRoute = {
@@ -29,7 +34,7 @@ const ROUTE_A: RideRoute = {
   seats: 3,
   price: 250,
   make: 'Honda',
-  model: 'City',
+  type: 'car',
 }
 
 const ROUTE_B: RideRoute = {
@@ -40,7 +45,7 @@ const ROUTE_B: RideRoute = {
   seats: 3,
   price: 320,
   make: 'Toyota',
-  model: 'Innova',
+  type: 'van',
 }
 
 function withPlate(route: RideRoute, plate: string): RideRoute {
@@ -49,6 +54,10 @@ function withPlate(route: RideRoute, plate: string): RideRoute {
 
 function pad(value: number): string {
   return String(value).padStart(2, '0')
+}
+
+function vehicleTypeLabel(value: RideRoute['type']): string {
+  return value === 'car' ? 'Car' : 'Van'
 }
 
 function localDepartureInMinutes(minutes: number): string {
@@ -95,6 +104,22 @@ function locationFor(query: string) {
       name: 'Indiranagar',
       street: '100 Feet Road',
       coordinates: [77.6412, 12.9719],
+    }
+  }
+  if (normalized.includes('brookefield')) {
+    return {
+      id: 5,
+      name: 'Brookefield',
+      street: 'Brookefield Main Road',
+      coordinates: [77.7, 12.98],
+    }
+  }
+  if (normalized.includes('btm')) {
+    return {
+      id: 6,
+      name: 'BTM Layout',
+      street: 'BTM Layout',
+      coordinates: [77.584, 12.895],
     }
   }
   return {
@@ -193,33 +218,6 @@ async function mockExternalMaps(context: BrowserContext) {
   )
 }
 
-async function registerAndLogin(
-  page: Page,
-  values: { fullName: string; username: string; email: string },
-) {
-  await page.goto('/register')
-  await page.locator('#full-name').fill(values.fullName)
-  await page.locator('#username').fill(values.username)
-  await page.locator('#email').fill(values.email)
-  await page.locator('#password').fill(PASSWORD)
-  await page.locator('#confirm-password').fill(PASSWORD)
-  await page.locator('.checkbox-field input[type="checkbox"]').check()
-  await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page).toHaveURL(/\/login$/)
-
-  await page.locator('#email').fill(values.email)
-  await page.locator('#password').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page).toHaveURL(/\/dashboard$/)
-}
-
-async function setGender(page: Page, gender: 'woman' | 'man') {
-  await page.goto('/profile')
-  await page.locator('#gender').selectOption(gender)
-  await page.getByRole('button', { name: 'Save changes' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
-}
-
 async function chooseLocation(
   page: Page,
   inputId: string,
@@ -234,6 +232,23 @@ async function chooseLocation(
 
 function rideCard(page: Page, plate: string) {
   return page.locator('article.ride-card').filter({ hasText: plate })
+}
+
+function sectionByHeading(page: Page, name: RegExp) {
+  return page.locator('section').filter({
+    has: page.getByRole('heading', { name }),
+  })
+}
+
+function rideCardIn(section: Locator, plate: string) {
+  return section.locator('article.ride-card').filter({ hasText: plate })
+}
+
+function ownerRideCard(page: Page, plate: string) {
+  return rideCardIn(
+    sectionByHeading(page, /your offered rides/i),
+    plate,
+  )
 }
 
 async function publishRide(
@@ -253,11 +268,11 @@ async function publishRide(
   await page.locator('#departure-time').fill(route.departure)
   await page.locator('#available-seats').fill(String(route.seats))
   await page.locator('#price-per-seat').fill(String(route.price))
-  await page.locator('#vehicle-make').selectOption(route.make)
-  await page.locator('#vehicle-model').selectOption(route.model)
+  await page.locator('#vehicle-make').fill(route.make)
+  await page.locator('#vehicle-type').selectOption(route.type)
   await page.locator('#vehicle-plate').fill(route.plate)
   const womenOnlyCheckbox = page.getByRole('checkbox', {
-    name: 'Women-only ride',
+    name: 'Women-only preference ride',
   })
   if (womenOnly) {
     await womenOnlyCheckbox.check()
@@ -275,9 +290,9 @@ async function publishRide(
   expect(response.status()).toBe(201)
   const body = await response.json()
 
-  await expect(rideCard(page, route.plate)).toBeVisible()
+  await expect(ownerRideCard(page, route.plate)).toBeVisible()
   if (womenOnly) {
-    await expect(rideCard(page, route.plate)).toContainText('Women only')
+    await expect(ownerRideCard(page, route.plate)).toContainText('Women only')
   }
   return String(body.id)
 }
@@ -298,7 +313,7 @@ async function searchForRide(
   await page.locator('#search-departure-time').fill(route.departure)
   if (options.womenOnly === false) {
     await page
-      .getByRole('checkbox', { name: 'Women-only rides only' })
+      .getByRole('checkbox', { name: 'Women-only preference rides only' })
       .uncheck()
   }
   await page.getByRole('button', { name: 'Search rides' }).click()
@@ -320,9 +335,23 @@ async function expectRideMatch(
   await expect(card).toContainText(
     `${remainingSeats} seat${remainingSeats === 1 ? '' : 's'} available`,
   )
-  await expect(card).toContainText(route.model)
+  await expect(card).toContainText(route.make)
+  await expect(card).toContainText(vehicleTypeLabel(route.type))
   await expect(card).toContainText(route.plate)
   await expect(card).toContainText(driverName)
+  return card
+}
+
+async function expectOwnGlobalRide(page: Page, route: RideRoute) {
+  const card = rideCard(page, route.plate)
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('Your ride')
+  await expect(card).toContainText(
+    'Your own ride is shown for awareness only and cannot be booked.',
+  )
+  await expect(
+    card.getByRole('button', { name: /request (to join|again)/i }),
+  ).toHaveCount(0)
   return card
 }
 
@@ -539,7 +568,15 @@ async function csrfHeaders(page: Page): Promise<Record<string, string>> {
   const response = await page.request.get('/api/v1/auth/csrf')
   expect(response.ok()).toBeTruthy()
   const body = await response.json()
-  return { 'X-CSRF-Token': String(body.csrf_token) }
+  const token = String(body.csrf_token)
+  const cookieValues = new Map(
+    (await page.context().cookies()).map((cookie) => [cookie.name, cookie.value]),
+  )
+  cookieValues.set('safe_miles_csrf', token)
+  const cookie = [...cookieValues]
+    .map(([name, value]) => `${name}=${value}`)
+    .join('; ')
+  return { 'X-CSRF-Token': token, Cookie: cookie }
 }
 
 async function postJoinRequest(page: Page, rideId: string, seats = 1) {
@@ -565,7 +602,7 @@ async function expectApiError(
 
 async function cancelPublishedRide(page: Page, route: RideRoute) {
   await page.goto('/rides/offer')
-  const card = rideCard(page, route.plate)
+  const card = ownerRideCard(page, route.plate)
   await expect(card).toBeVisible()
   await card.getByRole('button', { name: /cancel ride/i }).click()
 
@@ -634,6 +671,11 @@ test.describe.serial('complete two-account two-way verification', () => {
     })
     await setGender(pageB, 'woman')
 
+    const routeA = withPlate(ROUTE_A, `A${suffix}`)
+    routeA.departure = localDepartureInMinutes(120)
+    const routeB = withPlate(ROUTE_B, `B${suffix}`)
+    routeB.departure = localDepartureInMinutes(180)
+
     state = {
       contextA,
       contextB,
@@ -641,8 +683,8 @@ test.describe.serial('complete two-account two-way verification', () => {
       pageB,
       nameA,
       nameB,
-      routeA: withPlate(ROUTE_A, `A${suffix}`),
-      routeB: withPlate(ROUTE_B, `B${suffix}`),
+      routeA,
+      routeB,
     }
   })
 
@@ -798,19 +840,21 @@ test.describe.serial('complete two-account two-way verification', () => {
 
     await searchForRide(pageB, routeA)
     await expectRideMatch(pageB, routeA, nameA, 2)
-    await expect(rideCard(pageB, routeB.plate)).toHaveCount(0)
+    await pageB.goto('/rides')
+    await expectOwnGlobalRide(pageB, routeB)
 
     await searchForRide(pageA, routeB)
     await expectRideMatch(pageA, routeB, nameB, 2)
-    await expect(rideCard(pageA, routeA.plate)).toHaveCount(0)
+    await pageA.goto('/rides')
+    await expectOwnGlobalRide(pageA, routeA)
 
     await pageA.goto('/rides/offer')
-    await expect(rideCard(pageA, routeA.plate)).toBeVisible()
-    await expect(rideCard(pageA, routeB.plate)).toHaveCount(0)
+    await expect(ownerRideCard(pageA, routeA.plate)).toBeVisible()
+    await expect(ownerRideCard(pageA, routeB.plate)).toHaveCount(0)
 
     await pageB.goto('/rides/offer')
-    await expect(rideCard(pageB, routeB.plate)).toBeVisible()
-    await expect(rideCard(pageB, routeA.plate)).toHaveCount(0)
+    await expect(ownerRideCard(pageB, routeB.plate)).toBeVisible()
+    await expect(ownerRideCard(pageB, routeA.plate)).toHaveCount(0)
 
     await pageA.goto('/rides/requests')
     await pageB.goto('/rides/requests')
@@ -940,19 +984,19 @@ test('Test D - security and overbooking protections hold in the real stack', asy
   const suffix = `d${Date.now().toString().slice(-7)}`
   const driverName = `Test D Driver ${suffix}`
   const passengerName = `Test D Passenger ${suffix}`
-  const ineligibleName = `Test D Ineligible ${suffix}`
+  const thirdName = `Test D Third Passenger ${suffix}`
 
   const driverContext = await browser.newContext({ baseURL: BASE_URL })
   const passengerContext = await browser.newContext({ baseURL: BASE_URL })
-  const ineligibleContext = await browser.newContext({ baseURL: BASE_URL })
+  const thirdContext = await browser.newContext({ baseURL: BASE_URL })
   await mockExternalMaps(driverContext)
   await mockExternalMaps(passengerContext)
-  await mockExternalMaps(ineligibleContext)
+  await mockExternalMaps(thirdContext)
 
   try {
     const driverPage = await driverContext.newPage()
     const passengerPage = await passengerContext.newPage()
-    const ineligiblePage = await ineligibleContext.newPage()
+    const thirdPage = await thirdContext.newPage()
 
     await registerAndLogin(driverPage, {
       fullName: driverName,
@@ -966,12 +1010,12 @@ test('Test D - security and overbooking protections hold in the real stack', asy
       email: `test.d.passenger${suffix}@example.com`,
     })
     await setGender(passengerPage, 'woman')
-    await registerAndLogin(ineligiblePage, {
-      fullName: ineligibleName,
-      username: `test.d.ineligible${suffix}`,
-      email: `test.d.ineligible${suffix}@example.com`,
+    await registerAndLogin(thirdPage, {
+      fullName: thirdName,
+      username: `test.d.third${suffix}`,
+      email: `test.d.third${suffix}@example.com`,
     })
-    await setGender(ineligiblePage, 'man')
+    await setGender(thirdPage, 'woman')
 
     const openRoute = withPlate(ROUTE_A, `D${suffix}`)
     openRoute.departure = localDepartureInMinutes(120)
@@ -1002,18 +1046,14 @@ test('Test D - security and overbooking protections hold in the real stack', asy
       /already have an active request/i,
     )
 
-    const ineligibleRequestResponse = await postJoinRequest(
-      ineligiblePage,
-      openRideId,
-      2,
-    )
-    expect(ineligibleRequestResponse.status()).toBe(201)
-    const ineligibleRequest = await ineligibleRequestResponse.json()
+    const thirdRequestResponse = await postJoinRequest(thirdPage, openRideId, 2)
+    expect(thirdRequestResponse.status()).toBe(201)
+    const thirdRequest = await thirdRequestResponse.json()
 
     await expectApiError(
       await postApi(
         passengerPage,
-        `/api/v1/rides/join-requests/${ineligibleRequest.id}/approve`,
+        `/api/v1/rides/join-requests/${thirdRequest.id}/approve`,
       ),
       403,
       /Only the ride's driver/i,
@@ -1035,13 +1075,13 @@ test('Test D - security and overbooking protections hold in the real stack', asy
     await expectApiError(
       await postApi(
         driverPage,
-        `/api/v1/rides/join-requests/${ineligibleRequest.id}/approve`,
+        `/api/v1/rides/join-requests/${thirdRequest.id}/approve`,
       ),
       409,
       /Not enough seats/i,
     )
     await expectApiError(
-      await postJoinRequest(ineligiblePage, openRideId),
+      await postJoinRequest(thirdPage, openRideId),
       409,
       /already have an active request/i,
     )
@@ -1049,17 +1089,14 @@ test('Test D - security and overbooking protections hold in the real stack', asy
     await searchForRide(passengerPage, openRoute, { womenOnly: false })
     await expectRideMatch(passengerPage, openRoute, driverName, 1)
 
-    await expectApiError(
-      await postJoinRequest(ineligiblePage, womenRideId),
-      403,
-      /women-only ride eligibility/i,
-    )
+    const womenRideRequest = await postJoinRequest(thirdPage, womenRideId)
+    expect(womenRideRequest.status()).toBe(201)
 
-    const ineligibleBookings = await ineligiblePage.request.get(
+    const thirdBookings = await thirdPage.request.get(
       '/api/v1/rides/bookings/mine',
     )
-    expect(ineligibleBookings.ok()).toBeTruthy()
-    expect(await ineligibleBookings.json()).toEqual([])
+    expect(thirdBookings.ok()).toBeTruthy()
+    expect(await thirdBookings.json()).toEqual([])
 
     const passengerBookings = await passengerPage.request.get(
       '/api/v1/rides/bookings/mine',
@@ -1074,14 +1111,14 @@ test('Test D - security and overbooking protections hold in the real stack', asy
     })
     await cancelPublishedRide(driverPage, cancelledRoute)
     await expectApiError(
-      await postJoinRequest(ineligiblePage, cancelledRideId),
+      await postJoinRequest(thirdPage, cancelledRideId),
       409,
       /not open for new requests/i,
     )
   } finally {
     await driverContext.close()
     await passengerContext.close()
-    await ineligibleContext.close()
+    await thirdContext.close()
   }
 })
 
@@ -1267,11 +1304,7 @@ test('cancelled and completed rides reject new requests in the real stack', asyn
     await passengerPage.goto('/profile')
     await passengerPage.locator('#gender').selectOption('man')
     await passengerPage.getByRole('button', { name: 'Save changes' }).click()
-    await expect(
-      passengerPage.getByText(
-        /Cancel or complete your women-only booking before changing this profile field\./,
-      ),
-    ).toBeVisible()
+    await expect(passengerPage.getByText('Saved')).toBeVisible()
 
     await startAndCompleteTrip(driverPage, completedRoute)
     await expectApiError(
@@ -1297,64 +1330,258 @@ test('cancelled and completed rides reject new requests in the real stack', asyn
   }
 })
 
-test('women-only eligibility is explained in the UI and enforced by the backend', async ({
+test('any gender can use ride and safety features across the UI and API', async ({
   browser,
 }) => {
   const suffix = `w${Date.now().toString().slice(-7)}`
-  const driverName = `Eligibility Driver ${suffix}`
-  const ineligibleName = `Ineligible Rider ${suffix}`
+  const driverName = `Open Driver ${suffix}`
+  const passengerName = `Open Rider ${suffix}`
 
   const driverContext = await browser.newContext({ baseURL: BASE_URL })
-  const ineligibleContext = await browser.newContext({ baseURL: BASE_URL })
+  const passengerContext = await browser.newContext({ baseURL: BASE_URL })
   await mockExternalMaps(driverContext)
-  await mockExternalMaps(ineligibleContext)
+  await mockExternalMaps(passengerContext)
 
   try {
     const driverPage = await driverContext.newPage()
-    const ineligiblePage = await ineligibleContext.newPage()
+    const passengerPage = await passengerContext.newPage()
 
     await registerAndLogin(driverPage, {
       fullName: driverName,
-      username: `eligibility.driver${suffix}`,
-      email: `eligibility.driver${suffix}@example.com`,
+      username: `open.driver${suffix}`,
+      email: `open.driver${suffix}@example.com`,
     })
-    await setGender(driverPage, 'woman')
-    await registerAndLogin(ineligiblePage, {
-      fullName: ineligibleName,
-      username: `eligibility.rider${suffix}`,
-      email: `eligibility.rider${suffix}@example.com`,
+    await registerAndLogin(passengerPage, {
+      fullName: passengerName,
+      username: `open.rider${suffix}`,
+      email: `open.rider${suffix}@example.com`,
     })
+    await setGender(passengerPage, 'man')
 
     const route = withPlate(ROUTE_A, `W${suffix}`)
     const rideId = await publishRide(driverPage, route)
 
-    await ineligiblePage.goto('/rides/offer')
+    await passengerPage.goto('/rides/offer')
     await expect(
-      ineligiblePage.getByRole('checkbox', { name: 'Women-only ride' }),
-    ).toBeDisabled()
-    await expect(
-      ineligiblePage.getByText(/Add “woman” to the gender field in/),
+      passengerPage.getByRole('heading', { name: 'Publish a ride' }),
     ).toBeVisible()
 
-    await ineligiblePage.goto('/rides')
+    await passengerPage.goto('/rides')
     await expect(
-      ineligiblePage.getByRole('checkbox', {
-        name: 'Women-only rides only',
-      }),
-    ).toBeDisabled()
-    await searchForRide(ineligiblePage, route)
-    await expect(
-      ineligiblePage.getByText(/Women-only eligibility could not be established/i),
+      passengerPage.getByRole('heading', { name: 'Browse upcoming rides' }),
     ).toBeVisible()
-    await expect(rideCard(ineligiblePage, route.plate)).toHaveCount(0)
 
-    await expectApiError(
-      await postJoinRequest(ineligiblePage, rideId),
-      403,
-      /does not meet women-only ride eligibility/i,
+    const alerts = await passengerPage.request.get(
+      '/api/v1/emergency-alerts/me',
     )
+    expect(alerts.status()).toBe(200)
+
+    const passengerRoute = withPlate(ROUTE_B, `X${suffix}`)
+    const passengerRideId = await publishRide(passengerPage, passengerRoute)
+    expect(passengerRideId).toBeTruthy()
+
+    const join = await postJoinRequest(passengerPage, rideId)
+    expect(join.status()).toBe(201)
+
+    const adminList = await passengerPage.request.get(
+      '/api/v1/admin/safety-reports',
+    )
+    expect(adminList.status()).toBe(403)
+    expect((await adminList.json()).detail).toBe(
+      'Administrator access is required.',
+    )
+
+    const privateLocations = await passengerPage.request.get(
+      `/api/v1/trips/${rideId}/locations`,
+    )
+    expect(privateLocations.status()).toBe(404)
+
+    const anonymousContext = await browser.newContext({ baseURL: BASE_URL })
+    const anonymousPage = await anonymousContext.newPage()
+    const anonymousRides = await anonymousPage.request.get('/api/v1/rides')
+    expect(anonymousRides.status()).toBe(401)
+    await anonymousContext.close()
   } finally {
     await driverContext.close()
-    await ineligibleContext.close()
+    await passengerContext.close()
+  }
+})
+
+test('ride discovery separates ranked, nearby and unrelated rides across accounts', async ({
+  browser,
+}) => {
+  const suffix = `n${Date.now().toString().slice(-7)}`
+  const driverName = `Discovery Driver ${suffix}`
+  const passengerName = `Discovery Passenger ${suffix}`
+  const departure = localDepartureInMinutes(150)
+
+  const exactRoute: RideRoute = {
+    ...ROUTE_A,
+    plate: `N${suffix}`,
+    departure,
+  }
+  const pickupNearbyRoute: RideRoute = {
+    ...ROUTE_A,
+    origin: 'Brookefield',
+    plate: `P${suffix}`,
+    departure,
+    make: 'Tata',
+    type: 'car',
+  }
+  const destinationNearbyRoute: RideRoute = {
+    ...ROUTE_A,
+    destination: 'BTM Layout',
+    plate: `D${suffix}`,
+    departure,
+    make: 'Hyundai',
+    type: 'car',
+  }
+  const unrelatedRoute: RideRoute = {
+    ...ROUTE_B,
+    plate: `U${suffix}`,
+    departure,
+  }
+  const ownRoute: RideRoute = {
+    ...ROUTE_B,
+    plate: `S${suffix}`,
+    departure,
+  }
+
+  const driverContext = await browser.newContext({ baseURL: BASE_URL })
+  const passengerContext = await browser.newContext({ baseURL: BASE_URL })
+  await mockExternalMaps(driverContext)
+  await mockExternalMaps(passengerContext)
+
+  try {
+    const driverPage = await driverContext.newPage()
+    const passengerPage = await passengerContext.newPage()
+
+    await registerAndLogin(driverPage, {
+      fullName: driverName,
+      username: `discovery.driver${suffix}`,
+      email: `discovery.driver${suffix}@example.com`,
+    })
+    await setGender(driverPage, 'woman')
+    await registerAndLogin(passengerPage, {
+      fullName: passengerName,
+      username: `discovery.passenger${suffix}`,
+      email: `discovery.passenger${suffix}@example.com`,
+    })
+    await setGender(passengerPage, 'woman')
+
+    await publishRide(driverPage, exactRoute)
+    await publishRide(driverPage, pickupNearbyRoute)
+    await publishRide(driverPage, destinationNearbyRoute)
+    await publishRide(driverPage, unrelatedRoute)
+    await publishRide(passengerPage, ownRoute)
+
+    await passengerPage.goto('/rides')
+    await expect(
+      passengerPage.getByRole('heading', { name: /all available rides/i }),
+    ).toBeVisible()
+    const globallyVisibleCard = rideCard(passengerPage, exactRoute.plate)
+    await expect(globallyVisibleCard).toBeVisible()
+    await expect(globallyVisibleCard).toContainText(driverName)
+    await expect(globallyVisibleCard.locator('.ride-match-summary')).toHaveCount(
+      0,
+    )
+
+    await searchForRide(passengerPage, exactRoute)
+    await expect(
+      passengerPage.getByRole('heading', { name: /best matches/i }),
+    ).toBeVisible()
+
+    const bestSection = sectionByHeading(passengerPage, /best matches/i)
+    const nearbySection = sectionByHeading(passengerPage, /nearby rides/i)
+    const otherSection = sectionByHeading(
+      passengerPage,
+      /other eligible rides/i,
+    )
+    await expect(nearbySection).toBeVisible()
+    await expect(otherSection).toBeVisible()
+
+    const exactCard = await expectRideMatch(
+      passengerPage,
+      exactRoute,
+      driverName,
+      3,
+    )
+    await expect(exactCard.locator('.ride-match-summary')).toBeVisible()
+    await expect(exactCard.locator('.ride-match-summary')).toContainText(
+      /compatibility/i,
+    )
+    await expect(exactCard).toContainText('Not rated yet')
+    await expect(exactCard).toContainText('0 completed trips')
+    await expect(
+      rideCardIn(bestSection, exactRoute.plate),
+    ).toHaveCount(1)
+    await expect(
+      rideCardIn(nearbySection, exactRoute.plate),
+    ).toHaveCount(0)
+    await expect(rideCardIn(otherSection, exactRoute.plate)).toHaveCount(0)
+
+    const pickupNearbyCard = rideCardIn(
+      nearbySection,
+      pickupNearbyRoute.plate,
+    )
+    const destinationNearbyCard = rideCardIn(
+      nearbySection,
+      destinationNearbyRoute.plate,
+    )
+    await expect(pickupNearbyCard).toHaveCount(1)
+    await expect(destinationNearbyCard).toHaveCount(1)
+    await expect(pickupNearbyCard).toContainText(/Pickup \d+\.\d+ km away/)
+    await expect(destinationNearbyCard).toContainText(
+      /Destination \d+\.\d+ km away/,
+    )
+    await expect(pickupNearbyCard).toContainText(/compatible with this search/i)
+    await expect(destinationNearbyCard).toContainText(
+      /compatible with this search/i,
+    )
+    await expect(
+      rideCardIn(bestSection, pickupNearbyRoute.plate),
+    ).toHaveCount(0)
+    await expect(
+      rideCardIn(bestSection, destinationNearbyRoute.plate),
+    ).toHaveCount(0)
+    await expect(
+      rideCardIn(otherSection, pickupNearbyRoute.plate),
+    ).toHaveCount(0)
+    await expect(
+      rideCardIn(otherSection, destinationNearbyRoute.plate),
+    ).toHaveCount(0)
+
+    const unrelatedCard = rideCardIn(otherSection, unrelatedRoute.plate)
+    await expect(unrelatedCard).toHaveCount(1)
+    await expect(unrelatedCard).toContainText(/available, but/i)
+    await expect(
+      rideCardIn(bestSection, unrelatedRoute.plate),
+    ).toHaveCount(0)
+    await expect(
+      rideCardIn(nearbySection, unrelatedRoute.plate),
+    ).toHaveCount(0)
+    await expectOwnGlobalRide(passengerPage, ownRoute)
+
+    await expect(rideCard(passengerPage, exactRoute.plate)).toHaveCount(1)
+    await expect(
+      rideCard(passengerPage, pickupNearbyRoute.plate),
+    ).toHaveCount(1)
+    await expect(
+      rideCard(passengerPage, destinationNearbyRoute.plate),
+    ).toHaveCount(1)
+    await expect(rideCard(passengerPage, unrelatedRoute.plate)).toHaveCount(1)
+    await expect(rideCard(passengerPage, ownRoute.plate)).toHaveCount(1)
+
+    await sendJoinRequest(passengerPage, exactRoute, driverName, 1)
+    await approveRequest(driverPage, passengerName, exactRoute)
+    await searchForRide(passengerPage, exactRoute)
+    await expectRideMatch(passengerPage, exactRoute, driverName, 2)
+
+    await cancelPublishedRide(driverPage, exactRoute)
+    await passengerPage.goto('/rides')
+    await expect(rideCard(passengerPage, exactRoute.plate)).toHaveCount(0)
+  } finally {
+    await driverContext.close()
+    await passengerContext.close()
   }
 })

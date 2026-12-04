@@ -17,19 +17,19 @@ import { useAuth } from '../hooks/useAuth'
 const features = [
   {
     icon: CarIcon,
-    title: 'Women-only ride discovery',
+    title: 'Ride discovery',
     description:
-      'Browse upcoming women-only rides or publish your own journey from your dashboard.',
+      'Browse upcoming rides or publish your own journey from your dashboard.',
     badge: 'Available now',
     badgeClass: 'badge-live',
   },
   {
     icon: UsersIcon,
-    title: 'Women-only ride matching',
+    title: 'Smart ride matching',
     description:
-      'Match with women drivers and co-travellers travelling in your direction.',
-    badge: 'Coming soon',
-    badgeClass: 'badge-soon',
+      'Match with drivers and co-travellers travelling in your direction.',
+    badge: 'Available now',
+    badgeClass: 'badge-live',
   },
   {
     icon: RouteIcon,
@@ -71,7 +71,7 @@ const steps = [
   {
     title: 'Find or offer a ride',
     description:
-      'Browse women-only rides or publish your own journey from your dashboard.',
+      'Browse compatible rides or publish your own journey from your dashboard.',
   },
 ]
 
@@ -115,9 +115,9 @@ export default function Welcome() {
             </h1>
 
             <p className="hero-description">
-              Safe Miles is a women-first travel safety and smart ride-matching
-              platform. Create a secure account and browse or offer women-only
-              rides. Smart matching and safety tools are coming next.
+              Safe Miles is a travel safety and smart ride-matching platform.
+              Create a secure account to browse compatible rides or offer your
+              own journey with trusted safety tools.
             </p>
 
             <div className="hero-actions">
@@ -143,8 +143,8 @@ export default function Welcome() {
               {[
                 'Secure Argon2 password hashing',
                 'Private account dashboard',
-                'Women-only rides available now',
-                'Smart matching coming soon',
+                'Women-only preference filters available',
+                'Smart ride matching available now',
               ].map((item) => (
                 <li key={item} className="trust-item">
                   <span className="trust-check">
@@ -183,7 +183,7 @@ export default function Welcome() {
                   available: false,
                 },
                 {
-                  label: 'Women-only ride discovery',
+                  label: 'Ride discovery',
                   done: false,
                   available: true,
                   hint: 'Available now',
@@ -195,10 +195,10 @@ export default function Welcome() {
                   hint: 'Available now',
                 },
                 {
-                  label: 'Women-only ride matching',
+                  label: 'Smart ride matching',
                   done: false,
-                  available: false,
-                  hint: 'Coming soon',
+                  available: true,
+                  hint: 'Available now',
                 },
               ].map((item) => (
                 <li key={item.label} className="account-row">
@@ -231,8 +231,8 @@ export default function Welcome() {
 
             <div className="hero-note">
               <MapPinIcon width={16} height={16} />
-              Browse or offer women-only rides now. Smart matching, live tracking
-              and trusted-contact tools are coming next.
+              Browse or offer rides now, with smart matching, live tracking and
+              trusted-contact safety tools.
             </div>
           </div>
         </div>
@@ -333,8 +333,8 @@ export default function Welcome() {
                 Create your Safe Miles account
               </h2>
               <p className="cta-description">
-                Join the platform today to browse or offer women-only rides, and
-                be ready for smart matching when it launches.
+                Join the platform today to browse or offer rides, and start
+                matching with compatible drivers and co-travellers.
               </p>
             </div>
             <div className="cta-actions">

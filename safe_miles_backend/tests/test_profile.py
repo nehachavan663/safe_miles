@@ -26,7 +26,7 @@ def test_registration_returns_extended_profile_fields(
 ) -> None:
     body = registered_user
     assert body["phone"] is None
-    assert body["gender"] is None
+    assert body["gender"] == "woman"
     assert body["date_of_birth"] is None
     assert body["role"] == "passenger"
 
@@ -56,11 +56,7 @@ def test_profile_update_persists_extended_fields(
     assert body["date_of_birth"] == "1995-04-12"
     assert body["email"] == "aarohi@example.com"
 
-    stored = (
-        db_session.query(User)
-        .filter(User.email == "aarohi@example.com")
-        .one()
-    )
+    stored = db_session.query(User).filter(User.email == "aarohi@example.com").one()
     assert stored.phone == "+15550104455"
     assert stored.gender == "woman"
     assert stored.date_of_birth == date(1995, 4, 12)

@@ -10,6 +10,7 @@ import DashboardLayout from './layouts/DashboardLayout'
 import MainLayout from './layouts/MainLayout'
 import Admin from './pages/Admin'
 import Dashboard from './pages/Dashboard'
+import EmergencyAccess from './pages/EmergencyAccess'
 import FindRide from './pages/FindRide'
 import Login from './pages/Login'
 import NotFound from './pages/NotFound'
@@ -20,6 +21,7 @@ import Ratings from './pages/Ratings'
 import Register from './pages/Register'
 import RideRequests from './pages/RideRequests'
 import SafetyCenter from './pages/SafetyCenter'
+import SosEmergency from './pages/SosEmergency'
 import TrustedContacts from './pages/TrustedContacts'
 import Welcome from './pages/Welcome'
 
@@ -38,6 +40,7 @@ export default function App() {
                 { path: '/register', element: <Register /> },
               ],
             },
+            { path: '/emergency/:token', element: <EmergencyAccess /> },
             { path: '*', element: <NotFound /> },
           ],
         },
@@ -47,15 +50,16 @@ export default function App() {
             {
               element: <DashboardLayout />,
               children: [
+                { path: '/profile', element: <Profile /> },
                 { path: '/admin', element: <Admin /> },
                 { path: '/dashboard', element: <Dashboard /> },
                 { path: '/notifications', element: <Notifications /> },
-                { path: '/profile', element: <Profile /> },
                 { path: '/ratings', element: <Ratings /> },
                 { path: '/rides', element: <FindRide /> },
                 { path: '/rides/offer', element: <OfferRide /> },
                 { path: '/rides/requests', element: <RideRequests /> },
                 { path: '/safety', element: <SafetyCenter /> },
+                { path: '/safety/sos', element: <SosEmergency /> },
                 { path: '/trusted-contacts', element: <TrustedContacts /> },
               ],
             },

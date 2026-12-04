@@ -1,6 +1,6 @@
 import hashlib
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,15 +10,21 @@ from app.models.emergency_alert import EmergencyAlert
 from app.models.emergency_delivery import EmergencyAlertDelivery
 from app.models.enums import DeliveryChannel, DeliveryStatus
 from app.models.trusted_contact import TrustedContact
-from app.services.delivery_providers import provider_registry
-from app.services.emergency_access_service import emergency_link
+from app.models.user import User
+from app.services.delivery_providers import DeliveryTarget, ProviderResult, provider_registry
+from app.services.emergency_access_service import (
+    emergency_link,
+    issue_replacement_token,
+)
 
 
 def _destination_key(channel: DeliveryChannel, recipient: str) -> str:
-    normalized = recipient.strip().lower() if channel == DeliveryChannel.EMAIL else "".join(
-        character for character in recipient if character.isdigit()
+    normalized = (
+        recipient.strip().lower()
+        if channel == DeliveryChannel.EMAIL
+        else "".join(character for character in recipient if character.isdigit())
     )
-    return hashlib.sha256(f"{channel.value}:{normalized}".encode("utf-8")).hexdigest()[:64]
+    return hashlib.sha256(f"{channel.value}:{normalized}".encode()).hexdigest()[:64]
 
 
 def _channel_enabled(channel: DeliveryChannel) -> bool:
@@ -29,18 +35,40 @@ def _channel_enabled(channel: DeliveryChannel) -> bool:
     return settings.SOS_EMAIL_ENABLED
 
 
-def _credentials_available() -> tuple[bool, str | None]:
+def _channel_credentials_available(channel: DeliveryChannel) -> tuple[bool, str | None]:
     if settings.SOS_DELIVERY_MODE != "live":
         return True, None
-    if _channel_enabled(DeliveryChannel.SMS) and (
-        not settings.MSG91_AUTH_KEY or not settings.MSG91_TEMPLATE_ID
-    ):
-        return False, "MSG91 credentials are not configured."
-    if _channel_enabled(DeliveryChannel.EMAIL) and (
-        not settings.RESEND_API_KEY or not settings.RESEND_FROM_EMAIL
-    ):
+    if channel == DeliveryChannel.SMS:
+        if not settings.MSG91_AUTH_KEY or not settings.MSG91_TEMPLATE_ID:
+            return False, "MSG91 credentials are not configured."
+        return True, None
+    if not settings.RESEND_API_KEY or not settings.RESEND_FROM_EMAIL:
         return False, "Resend credentials are not configured."
     return True, None
+
+
+def summarize_delivery_state(
+    deliveries: list[EmergencyAlertDelivery],
+) -> str:
+    if not deliveries:
+        return "none"
+    statuses = {delivery.status for delivery in deliveries}
+    failed = statuses & {DeliveryStatus.FAILED, DeliveryStatus.UNDELIVERABLE}
+    retrying = statuses & {DeliveryStatus.RETRYING}
+    confirmed = statuses & {
+        DeliveryStatus.ACCEPTED,
+        DeliveryStatus.SENT,
+        DeliveryStatus.DELIVERED,
+    }
+    if statuses <= {DeliveryStatus.DELIVERED}:
+        return "delivered"
+    if confirmed and not failed and not retrying:
+        return "accepted"
+    if (failed or retrying) and not confirmed:
+        return "failed" if failed else "queued"
+    if (failed or retrying) and confirmed:
+        return "partial"
+    return "queued"
 
 
 def create_delivery_records(
@@ -48,20 +76,17 @@ def create_delivery_records(
     alert: EmergencyAlert,
     contacts: list[TrustedContact],
     tokens: dict[uuid.UUID, tuple[str, datetime]],
-) -> tuple[list[EmergencyAlertDelivery], str]:
+) -> list[EmergencyAlertDelivery]:
     if settings.SOS_DELIVERY_MODE == "disabled":
-        return [], "none"
+        return []
 
-    available, reason = _credentials_available()
     registry = provider_registry()
     created: list[EmergencyAlertDelivery] = []
     seen: set[tuple[DeliveryChannel, str]] = set()
 
     for contact in contacts:
-        token_info = tokens.get(contact.id)
-        if token_info is None:
+        if contact.id not in tokens:
             continue
-        link = emergency_link(token_info[0])
         channels: list[tuple[DeliveryChannel, str | None]] = [
             (DeliveryChannel.SMS, contact.phone),
             (DeliveryChannel.EMAIL, contact.email),
@@ -83,8 +108,7 @@ def create_delivery_records(
             )
             if exists is not None:
                 continue
-            provider = registry[channel].name
-            failure = not available
+            available, reason = _channel_credentials_available(channel)
             created.append(
                 EmergencyAlertDelivery(
                     emergency_alert_id=alert.id,
@@ -93,17 +117,252 @@ def create_delivery_records(
                     contact_name=contact.name,
                     channel=channel,
                     recipient=recipient,
-                    provider=provider,
+                    provider=registry[channel].name,
                     idempotency_key=f"{alert.id}:{channel.value}:{destination_key[:16]}",
-                    status=DeliveryStatus.FAILED if failure else DeliveryStatus.QUEUED,
+                    status=DeliveryStatus.FAILED if not available else DeliveryStatus.QUEUED,
                     attempt_count=0,
-                    failure_code="missing_credentials" if failure else None,
-                    failure_reason=reason if failure else None,
-                    failed_at=datetime.now(timezone.utc) if failure else None,
+                    failure_code="missing_credentials" if not available else None,
+                    failure_reason=reason if not available else None,
+                    failed_at=datetime.now(UTC) if not available else None,
                 )
             )
     db.add_all(created)
     db.flush()
-    if not created:
-        return [], "unavailable"
-    return created, "failed" if not available else "queued"
+    return created
+
+
+def _backoff_seconds(attempt_count: int) -> int:
+    exponent = max(attempt_count - 1, 0)
+    delay = settings.SOS_DELIVERY_RETRY_BASE_SECONDS * (2**exponent)
+    return min(delay, settings.SOS_DELIVERY_RETRY_MAX_SECONDS)
+
+
+def _apply_provider_result(
+    delivery: EmergencyAlertDelivery,
+    result: ProviderResult,
+    now: datetime,
+) -> None:
+    if result.accepted:
+        delivery.status = result.status
+        delivery.provider_message_id = result.provider_message_id
+        delivery.failure_code = None
+        delivery.failure_reason = None
+        delivery.next_retry_at = None
+        delivery.failed_at = None
+        if result.status == DeliveryStatus.DELIVERED:
+            delivery.delivered_at = now
+        return
+
+    retryable = result.transient and delivery.attempt_count < settings.SOS_DELIVERY_MAX_ATTEMPTS
+    delivery.status = DeliveryStatus.RETRYING if retryable else DeliveryStatus.FAILED
+    delivery.failure_code = result.failure_code or "provider_rejected"
+    delivery.failure_reason = result.failure_reason or "The provider did not accept the alert."
+    delivery.failed_at = None if retryable else now
+    if retryable:
+        delivery.next_retry_at = now + timedelta(seconds=_backoff_seconds(delivery.attempt_count))
+    else:
+        delivery.next_retry_at = None
+
+
+def _build_target(
+    delivery: EmergencyAlertDelivery,
+    *,
+    owner_name: str,
+    message: str,
+    location_text: str,
+    link: str | None,
+) -> DeliveryTarget:
+    return DeliveryTarget(
+        channel=delivery.channel,
+        recipient=delivery.recipient,
+        contact_name=delivery.contact_name or "Safe Miles contact",
+        message=(
+            f"Emergency alert from {owner_name}. {message} "
+            f"Location: {location_text}. Details: {link or 'unavailable'}"
+        ),
+        link=link or "",
+        idempotency_key=delivery.idempotency_key or str(delivery.id),
+    )
+
+
+def dispatch_delivery_records(
+    db: Session,
+    alert: EmergencyAlert,
+    deliveries: list[EmergencyAlertDelivery],
+    tokens: dict[uuid.UUID, tuple[str, datetime]],
+    *,
+    owner_name: str,
+    location_text: str,
+) -> str:
+    if not deliveries:
+        return "none" if settings.SOS_DELIVERY_MODE == "disabled" else "unavailable"
+
+    registry = provider_registry()
+    links_by_contact = {
+        contact_id: emergency_link(token_info[0]) for contact_id, token_info in tokens.items()
+    }
+    now = datetime.now(UTC)
+    message = alert.message or "An emergency alert was raised."
+
+    for delivery in deliveries:
+        if delivery.status != DeliveryStatus.QUEUED or delivery.attempt_count:
+            continue
+        available, reason = _channel_credentials_available(delivery.channel)
+        if not available:
+            delivery.status = DeliveryStatus.FAILED
+            delivery.failure_code = "missing_credentials"
+            delivery.failure_reason = reason
+            delivery.failed_at = now
+            continue
+
+        link = (
+            links_by_contact.get(delivery.trusted_contact_id)
+            if delivery.trusted_contact_id is not None
+            else None
+        )
+        target = _build_target(
+            delivery,
+            owner_name=owner_name,
+            message=message,
+            location_text=location_text,
+            link=link,
+        )
+        delivery.status = DeliveryStatus.SENDING
+        delivery.attempt_count = 1
+        delivery.last_attempt_at = now
+        try:
+            result = registry[delivery.channel].send(target)
+        except Exception:  # noqa: BLE001 - provider adapters must never crash alerting
+            result = ProviderResult(
+                accepted=False,
+                failure_code="dispatch_error",
+                failure_reason="The provider could not be reached.",
+            )
+        _apply_provider_result(delivery, result, now)
+
+    db.commit()
+    return summarize_delivery_state(deliveries)
+
+
+def requeue_failed_deliveries(
+    db: Session,
+    alert_id: uuid.UUID,
+) -> tuple[int, int]:
+    """Requeue retryable failed deliveries for an alert.
+
+    Returns ``(requeued, skipped)``. Deliveries that exhausted their retry
+    budget or were never attempted are left untouched so an operator cannot
+    accidentally create duplicate notifications.
+    """
+    now = datetime.now(UTC)
+    deliveries = list(
+        db.scalars(
+            select(EmergencyAlertDelivery)
+            .where(EmergencyAlertDelivery.emergency_alert_id == alert_id)
+            .order_by(EmergencyAlertDelivery.created_at.asc())
+        ).all()
+    )
+    requeued = 0
+    skipped = 0
+    for delivery in deliveries:
+        if delivery.status not in {DeliveryStatus.FAILED, DeliveryStatus.RETRYING}:
+            skipped += 1
+            continue
+        if delivery.attempt_count >= settings.SOS_DELIVERY_MAX_ATTEMPTS:
+            skipped += 1
+            continue
+        delivery.status = DeliveryStatus.RETRYING
+        delivery.next_retry_at = now
+        delivery.failed_at = None
+        requeued += 1
+    db.commit()
+    return requeued, skipped
+
+
+def retry_due_deliveries(
+    db: Session,
+    *,
+    alert_id: uuid.UUID | None = None,
+    limit: int = 50,
+) -> int:
+    """Send deliveries whose retry time has arrived.
+
+    Only existing delivery rows in ``retrying`` state are touched, so retries
+    reuse the original idempotency key and can never create a second delivery
+    notification for the same alert/channel/destination.
+    """
+    now = datetime.now(UTC)
+    query = (
+        select(EmergencyAlertDelivery)
+        .where(
+            EmergencyAlertDelivery.status == DeliveryStatus.RETRYING,
+            EmergencyAlertDelivery.next_retry_at.is_not(None),
+            EmergencyAlertDelivery.next_retry_at <= now,
+        )
+        .order_by(EmergencyAlertDelivery.next_retry_at.asc())
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    if alert_id is not None:
+        query = query.where(EmergencyAlertDelivery.emergency_alert_id == alert_id)
+    deliveries = list(db.scalars(query).all())
+    if not deliveries:
+        return 0
+
+    registry = provider_registry()
+    attempted = 0
+    for delivery in deliveries:
+        available, reason = _channel_credentials_available(delivery.channel)
+        if not available:
+            delivery.status = DeliveryStatus.FAILED
+            delivery.failure_code = "missing_credentials"
+            delivery.failure_reason = reason
+            delivery.failed_at = now
+            delivery.next_retry_at = None
+            continue
+
+        alert = db.get(EmergencyAlert, delivery.emergency_alert_id)
+        owner = db.get(User, alert.user_id) if alert is not None else None
+        contact = (
+            db.get(TrustedContact, delivery.trusted_contact_id)
+            if delivery.trusted_contact_id is not None
+            else None
+        )
+        link: str | None = None
+        if alert is not None and contact is not None:
+            link = emergency_link(issue_replacement_token(db, alert, contact))
+
+        location_text = "Location was not available on retry."
+        if alert is not None and alert.latitude is not None and alert.longitude is not None:
+            location_text = (
+                f"{alert.latitude}, {alert.longitude} (captured when the alert was created)"
+            )
+
+        target = _build_target(
+            delivery,
+            owner_name=owner.full_name if owner is not None else "Safe Miles user",
+            message=(
+                alert.message
+                if alert is not None and alert.message
+                else "An emergency alert was raised."
+            ),
+            location_text=location_text,
+            link=link,
+        )
+        delivery.status = DeliveryStatus.SENDING
+        delivery.attempt_count += 1
+        delivery.last_attempt_at = now
+        attempted += 1
+        try:
+            result = registry[delivery.channel].send(target)
+        except Exception:  # noqa: BLE001 - provider adapters must never crash alerting
+            result = ProviderResult(
+                accepted=False,
+                failure_code="dispatch_error",
+                failure_reason="The provider could not be reached.",
+                transient=True,
+            )
+        _apply_provider_result(delivery, result, now)
+
+    db.commit()
+    return attempted

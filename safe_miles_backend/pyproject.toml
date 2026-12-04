@@ -1,0 +1,22 @@
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "BLE"]
+ignore = [
+    "B008",    # FastAPI uses Depends() in argument defaults by design
+    "E501",    # line length is enforced by the formatter instead
+    "RUF001",  # ambiguous unicode in docstrings is intentional
+    "RUF002",
+    "RUF003",
+    "UP040",   # `type` aliases are not safe for FastAPI's Annotated dependencies
+    "UP042",   # str+Enum keeps SQLAlchemy/Pydantic value semantics explicit
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests intentionally catch broad exceptions to observe concurrency failures.
+"tests/*" = ["BLE001"]
+
+[tool.ruff.format]
+quote-style = "double"

@@ -78,18 +78,13 @@ def evaluate_route_compatibility(
     if longest_distance <= _MIN_LENGTH_KM:
         length_similarity = 1.0
     else:
-        length_similarity = (
-            min(passenger_distance, ride_distance) / longest_distance
-        )
+        length_similarity = min(passenger_distance, ride_distance) / longest_distance
 
     score = (
         _DIRECTION_COMPONENT_WEIGHT * direction_similarity
         + _LENGTH_COMPONENT_WEIGHT * length_similarity
     )
-    direction_compatible = (
-        direction_difference
-        <= settings.MATCHING_MAX_DIRECTION_DEVIATION_DEGREES
-    )
+    direction_compatible = direction_difference <= settings.MATCHING_MAX_DIRECTION_DEVIATION_DEGREES
 
     return RouteCompatibility(
         passenger_distance_km=passenger_distance,

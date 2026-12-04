@@ -40,9 +40,7 @@ def list_trusted_contacts(
     return [TrustedContactRead.model_validate(item) for item in items]
 
 
-@router.post(
-    "", response_model=TrustedContactRead, status_code=status.HTTP_201_CREATED
-)
+@router.post("", response_model=TrustedContactRead, status_code=status.HTTP_201_CREATED)
 def create_trusted_contact(
     payload: TrustedContactCreate,
     current_user: MutationUser,

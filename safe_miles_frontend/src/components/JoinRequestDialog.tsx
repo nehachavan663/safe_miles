@@ -96,6 +96,20 @@ export function JoinRequestDialog({
             Offered by <strong>{match.driver.full_name}</strong> (@
             {match.driver.username})
           </p>
+          {match.driver.rating_count != null ||
+          match.driver.completed_trips != null ? (
+            <p className="ride-meta">
+              Driver:{' '}
+              {match.driver.average_rating != null &&
+              match.driver.rating_count != null &&
+              match.driver.rating_count > 0
+                ? `${match.driver.average_rating.toFixed(1)} from ${match.driver.rating_count} review${match.driver.rating_count === 1 ? '' : 's'}`
+                : 'Not rated yet'}
+              {match.driver.completed_trips != null
+                ? ` · ${match.driver.completed_trips} completed trip${match.driver.completed_trips === 1 ? '' : 's'}`
+                : ''}
+            </p>
+          ) : null}
           <p className="ride-meta">
             <ShieldIcon width={14} height={14} />
             {match.women_only ? 'Women-only ride' : 'Open ride'} ·{' '}
@@ -115,6 +129,9 @@ export function JoinRequestDialog({
               <div className="ride-match-summary">
                 <p className="ride-match-score">
                   <SparklesIcon width={14} height={14} />
+                  {scoreDetails.match_rank
+                    ? `#${scoreDetails.match_rank} · `
+                    : ''}
                   {Math.round(scoreDetails.compatibility_score)}% compatibility
                 </p>
                 <ul>
@@ -126,8 +143,13 @@ export function JoinRequestDialog({
               <p className="field-hint">
                 Route {Math.round(scoreDetails.route_compatibility_score)} · Time{' '}
                 {Math.round(scoreDetails.time_compatibility_score)} · Proximity{' '}
-                {Math.round(scoreDetails.proximity_score)} · Preferences{' '}
-                {Math.round(scoreDetails.preference_score)}
+                {Math.round(scoreDetails.proximity_score)}
+                {scoreDetails.seat_compatibility_score != null
+                  ? ` · Seats ${Math.round(scoreDetails.seat_compatibility_score)}`
+                  : ''}
+                {scoreDetails.trust_score != null
+                  ? ` · Trust ${Math.round(scoreDetails.trust_score)}`
+                  : ''}
               </p>
             </>
           ) : null}

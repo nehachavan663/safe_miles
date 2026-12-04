@@ -2383,6 +2383,17 @@ textarea.field-input {
   line-height: 1.5;
 }
 
+.ride-distance {
+  color: var(--primary);
+}
+
+.ride-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
 .ride-stats {
   display: flex;
   flex-wrap: wrap;
@@ -2418,6 +2429,25 @@ textarea.field-input {
 
 .ride-driver strong {
   color: var(--text);
+}
+
+.ride-trust {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.ride-trust span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.ride-trust svg {
+  color: var(--primary);
+  flex: 0 0 auto;
 }
 
 .ride-actions {
@@ -3639,5 +3669,194 @@ textarea.field-input {
 
   .dashboard-skeleton::after {
     animation: none;
+  }
+}
+
+.sos-page {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.sos-header-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--radius-pill);
+  background: var(--error-soft);
+  color: var(--error-text);
+}
+
+.sos-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18rem;
+  align-items: start;
+  gap: var(--space-5);
+}
+
+.sos-trigger-card {
+  border-color: color-mix(in srgb, var(--error) 35%, var(--border));
+}
+
+.sos-help-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  padding: var(--space-5);
+}
+
+.sos-help-card h2 {
+  font-size: var(--text-base);
+  margin-bottom: var(--space-3);
+}
+
+.sos-help-card ul {
+  display: grid;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  padding-left: var(--space-5);
+  list-style: disc;
+}
+
+.sos-help-card a {
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.sos-readiness {
+  display: grid;
+  gap: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  padding: var(--space-4);
+}
+
+.sos-readiness-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  color: var(--text-muted);
+}
+
+.sos-readiness-item > svg {
+  flex: 0 0 auto;
+  margin-top: 0.15rem;
+  color: var(--primary);
+}
+
+.sos-readiness-item > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sos-readiness-item strong {
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.sos-readiness-item .btn {
+  flex: 0 0 auto;
+}
+
+.sos-message-input {
+  resize: vertical;
+}
+
+.sos-send-button {
+  justify-content: center;
+  width: 100%;
+  font-size: var(--text-base);
+  padding-block: var(--space-4);
+}
+
+.sos-active-card {
+  border-color: color-mix(in srgb, var(--error) 45%, var(--border));
+}
+
+.sos-alert-message {
+  border-left: 3px solid var(--error);
+  color: var(--text);
+  font-size: var(--text-sm);
+  padding-left: var(--space-3);
+}
+
+.sos-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.sos-detail-grid > div {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.sos-detail-grid p {
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.sos-delivery-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sos-delivery-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.sos-delivery-row p {
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.sos-inline-form,
+.sos-resolve-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sos-confirm-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+@media (max-width: 1023px) {
+  .sos-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sos-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .sos-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sos-resolve-actions .btn,
+  .sos-inline-form .btn {
+    width: 100%;
+    justify-content: center;
   }
 }

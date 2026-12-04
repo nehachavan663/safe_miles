@@ -20,7 +20,7 @@ import type { MapSelectionTarget } from '../hooks/useMapLocationPicker'
 import { useRoutePreview } from '../hooks/useRoutePreview'
 import { getApiErrorMessage } from '../services/api'
 import { fetchOutgoingRequests } from '../services/bookings'
-import { fetchRideMatches, fetchRides } from '../services/rides'
+import { fetchAllRides, fetchRideMatches } from '../services/rides'
 import type {
   JoinRequest,
   JoinRequestStatus,
@@ -32,7 +32,6 @@ import type {
 } from '../types'
 import { isValidCoordinate } from '../utils/geo'
 import { toRideLocationName } from '../utils/location'
-import { isWomenOnlyEligible } from '../utils/womenOnly'
 
 interface SearchFormValues {
   pickup: SelectedLocation | null
@@ -59,17 +58,31 @@ function requestStatusesByRide(
   return statuses
 }
 
-function rideFiltersFromPayload(payload: RideMatchPayload): RideFilters {
-  return {
-    origin: payload.pickup_name,
-    destination: payload.destination_name,
-    departure_date: new Date(payload.desired_departure_time)
-      .toISOString()
-      .slice(0, 10),
+function rideFiltersFromPayload(
+  payload: RideMatchPayload,
+  includeCoordinates: boolean,
+): RideFilters {
+  const desiredDeparture = new Date(payload.desired_departure_time).getTime()
+  const filters: RideFilters = {
+    departure_after: new Date(
+      desiredDeparture - payload.time_flexibility_minutes * 60_000,
+    ).toISOString(),
+    departure_before: new Date(
+      desiredDeparture + payload.time_flexibility_minutes * 60_000,
+    ).toISOString(),
     women_only: payload.women_only || undefined,
     min_available_seats: payload.seats_required,
     limit: 100,
   }
+
+  if (includeCoordinates) {
+    filters.pickup_latitude = payload.pickup_latitude
+    filters.pickup_longitude = payload.pickup_longitude
+    filters.destination_latitude = payload.destination_latitude
+    filters.destination_longitude = payload.destination_longitude
+  }
+
+  return filters
 }
 
 const FLEXIBILITY_OPTIONS = [0, 15, 30, 45, 60, 90, 120, 180]
@@ -80,15 +93,15 @@ const initialValues: SearchFormValues = {
   departureTime: '',
   flexibilityMinutes: '30',
   seatsRequired: '1',
-  womenOnly: true,
+  womenOnly: false,
 }
 
 export default function FindRide() {
   const { user } = useAuth()
-  const womenOnlyEligible = isWomenOnlyEligible(user)
   const [values, setValues] = useState<SearchFormValues>(initialValues)
   const [errors, setErrors] = useState<SearchFormErrors>({})
   const [availableRides, setAvailableRides] = useState<Ride[]>([])
+  const [nearbyRides, setNearbyRides] = useState<Ride[]>([])
   const [hasLoadedRides, setHasLoadedRides] = useState(false)
   const [isLoadingRides, setIsLoadingRides] = useState(true)
   const [matches, setMatches] = useState<RideMatch[]>([])
@@ -97,6 +110,9 @@ export default function FindRide() {
     null,
   )
   const [searchNote, setSearchNote] = useState<string | null>(null)
+  const [searchPayload, setSearchPayload] = useState<RideMatchPayload | null>(
+    null,
+  )
   const [hasSearched, setHasSearched] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
@@ -111,18 +127,25 @@ export default function FindRide() {
   const searchRequestId = useRef(0)
   const searchInFlight = useRef(false)
   const availableRequestId = useRef(0)
+  const lastSearchPayload = useRef<RideMatchPayload | null>(null)
 
   async function loadAvailableRides() {
     const requestId = ++availableRequestId.current
     setIsLoadingRides(true)
     try {
-      const data = await fetchRides({ min_available_seats: 1, limit: 100 })
+      const data = await fetchAllRides({ min_available_seats: 1, limit: 100 })
       if (requestId !== availableRequestId.current) return
       setAvailableRides(data?.items ?? [])
+      setNearbyRides([])
       setHasLoadedRides(true)
     } catch (requestError) {
       if (requestId !== availableRequestId.current) return
       setAvailableRides([])
+      setNearbyRides([])
+      setMatches([])
+      setTotalMatches(0)
+      setSearchPayload(null)
+      setHasSearched(false)
       setHasLoadedRides(true)
       setError(
         getApiErrorMessage(
@@ -156,17 +179,34 @@ export default function FindRide() {
 
     void loadAvailableRides()
 
+    function refreshVisibleRides() {
+      if (document.visibilityState === 'hidden' || searchInFlight.current) return
+      if (lastSearchPayload.current) {
+        void runSearch(lastSearchPayload.current)
+      } else {
+        void loadAvailableRides()
+      }
+    }
+
+    window.addEventListener('focus', refreshVisibleRides)
+    document.addEventListener('visibilitychange', refreshVisibleRides)
+
     return () => {
       isActive = false
+      window.removeEventListener('focus', refreshVisibleRides)
+      document.removeEventListener('visibilitychange', refreshVisibleRides)
     }
   }, [])
 
   function clearResults() {
     searchRequestId.current += 1
+    lastSearchPayload.current = null
+    setNearbyRides([])
     setMatches([])
     setTotalMatches(0)
     setCandidatesEvaluated(null)
     setSearchNote(null)
+    setSearchPayload(null)
     setHasSearched(false)
     setError('')
     if (!searchInFlight.current) setIsLoading(false)
@@ -280,14 +320,70 @@ export default function FindRide() {
         desired_departure_time: new Date(values.departureTime).toISOString(),
         time_flexibility_minutes: flexibility,
         seats_required: seats,
-        women_only: womenOnlyEligible && values.womenOnly,
+        women_only: values.womenOnly,
       },
     }
   }
 
-  async function searchRides() {
-    if (isLoading || searchInFlight.current) return
+  async function runSearch(payload: RideMatchPayload) {
+    if (searchInFlight.current) return
 
+    searchInFlight.current = true
+    setIsLoading(true)
+    setError('')
+    const requestId = ++searchRequestId.current
+
+    try {
+      const [eligibleResult, nearbyResult, matchesResult] =
+        await Promise.allSettled([
+          fetchAllRides(rideFiltersFromPayload(payload, false)),
+          fetchAllRides(rideFiltersFromPayload(payload, true)),
+          fetchRideMatches(payload),
+        ])
+
+      if (requestId !== searchRequestId.current) return
+
+      if (
+        eligibleResult.status !== 'fulfilled' ||
+        nearbyResult.status !== 'fulfilled' ||
+        matchesResult.status !== 'fulfilled'
+      ) {
+        const failed = [eligibleResult, nearbyResult, matchesResult].find(
+          (result): result is PromiseRejectedResult =>
+            result.status === 'rejected',
+        )
+        setAvailableRides([])
+        setNearbyRides([])
+        setMatches([])
+        setTotalMatches(0)
+        setCandidatesEvaluated(null)
+        setSearchNote(null)
+        setHasSearched(false)
+        setError(
+          getApiErrorMessage(
+            failed?.reason,
+            'We could not load ride results. Please try again.',
+          ),
+        )
+        return
+      }
+
+      setAvailableRides(eligibleResult.value.items)
+      setNearbyRides(nearbyResult.value.items)
+      setMatches(matchesResult.value.matches)
+      setTotalMatches(matchesResult.value.total_matches)
+      setCandidatesEvaluated(matchesResult.value.candidates_evaluated)
+      setSearchNote(matchesResult.value.search.eligibility_note)
+      setHasLoadedRides(true)
+      setHasSearched(true)
+      setError('')
+    } finally {
+      searchInFlight.current = false
+      setIsLoading(false)
+    }
+  }
+
+  async function searchRides() {
     const result = validate()
     if (!result.payload) {
       setErrors(result.errors)
@@ -295,61 +391,16 @@ export default function FindRide() {
     }
 
     setErrors({})
-    setError('')
-    searchInFlight.current = true
-    setIsLoading(true)
-    const requestId = ++searchRequestId.current
+    lastSearchPayload.current = result.payload
+    setSearchPayload(result.payload)
+    await runSearch(result.payload)
+  }
 
-    try {
-      const [ridesResult, matchesResult] = await Promise.allSettled([
-        fetchRides(rideFiltersFromPayload(result.payload)),
-        fetchRideMatches(result.payload),
-      ])
-      if (requestId !== searchRequestId.current) return
-      const hasRideResults =
-        ridesResult.status === 'fulfilled' && Boolean(ridesResult.value)
-
-      if (ridesResult.status === 'fulfilled' && ridesResult.value) {
-        setAvailableRides(ridesResult.value.items)
-        setHasLoadedRides(true)
-      }
-
-      if (matchesResult.status === 'fulfilled') {
-        const data = matchesResult.value
-        setMatches(data.matches)
-        setTotalMatches(data.total_matches)
-        setCandidatesEvaluated(data.candidates_evaluated)
-        setSearchNote(data.search.eligibility_note)
-        if (!hasRideResults) {
-          setError('')
-        }
-      } else {
-        setMatches([])
-        setTotalMatches(0)
-        setCandidatesEvaluated(null)
-        setSearchNote(
-          hasRideResults
-            ? 'Ranked matches are unavailable. Eligible rides are shown below.'
-            : null,
-        )
-        if (!hasRideResults) {
-          setHasSearched(false)
-          setError(
-            getApiErrorMessage(
-              matchesResult.reason,
-              'We could not find matching rides. Please try again.',
-            ),
-          )
-        }
-      }
-
-      if (ridesResult.status === 'fulfilled' || matchesResult.status === 'fulfilled') {
-        setError('')
-        setHasSearched(true)
-      }
-    } finally {
-      searchInFlight.current = false
-      setIsLoading(false)
+  function retry() {
+    if (lastSearchPayload.current) {
+      void runSearch(lastSearchPayload.current)
+    } else {
+      void loadAvailableRides()
     }
   }
 
@@ -410,9 +461,61 @@ export default function FindRide() {
   }
 
   const matchedRideIds = new Set(matches.map((match) => match.ride_id))
-  const otherAvailableRides = availableRides.filter(
+  const visibleNearbyRides = nearbyRides.filter(
     (ride) => !matchedRideIds.has(ride.id),
   )
+  const nearbyRideIds = new Set(visibleNearbyRides.map((ride) => ride.id))
+  const otherAvailableRides = availableRides.filter(
+    (ride) => !matchedRideIds.has(ride.id) && !nearbyRideIds.has(ride.id),
+  )
+  const hasVisibleRides =
+    matches.length > 0 ||
+    visibleNearbyRides.length > 0 ||
+    otherAvailableRides.length > 0
+  const hasNearbyAlternatives =
+    hasSearched && matches.length === 0 && visibleNearbyRides.length > 0
+  const hasMissingRoute = !values.pickup || !values.destination
+
+  let emptyStateTitle = 'No rides available yet'
+  let emptyStateDescription =
+    'Try clearing your filters, widening your search, or offering your own ride.'
+  if (hasSearched) {
+    emptyStateTitle = 'No rides match this search'
+    emptyStateDescription =
+      'No rides match this route and time. Try widening your time flexibility, changing your locations, or offering your own ride.'
+  } else if (hasMissingRoute) {
+    emptyStateTitle = 'Add your route to see ranked matches'
+    emptyStateDescription =
+      'Choose a pickup and destination, then search to rank compatible rides. Unranked rides are shown below when available.'
+  }
+
+  function nearbyRideNote(ride: Ride): string {
+    if (ride.pickup_distance_km == null && ride.destination_distance_km == null) {
+      return 'Nearby by your selected route.'
+    }
+    return 'Pickup, destination and route direction are compatible with this search.'
+  }
+
+  function otherRideNote(ride: Ride): string {
+    if (ride.driver_id === user?.id) {
+      return 'Your own ride is shown for awareness only and cannot be booked.'
+    }
+
+    const payload = searchPayload
+    if (!payload) {
+      return 'Available ride from another account.'
+    }
+
+    const difference = Math.abs(
+      new Date(ride.departure_time).getTime() -
+        new Date(payload.desired_departure_time).getTime(),
+    )
+    if (difference > payload.time_flexibility_minutes * 60_000) {
+      return 'Available, but the departure time is outside your selected window.'
+    }
+
+    return 'Available, but outside the nearby radius or route direction for this search.'
+  }
 
   return (
     <div>
@@ -561,21 +664,18 @@ export default function FindRide() {
               <input
                 type="checkbox"
                 className="checkbox-input"
-                checked={womenOnlyEligible && values.womenOnly}
+                checked={values.womenOnly}
                 onChange={(event) =>
                   setField('womenOnly', event.target.checked)
                 }
-                disabled={isLoading || !womenOnlyEligible}
+                disabled={isLoading}
               />
-              <span>Women-only rides only</span>
+              <span>Women-only preference rides only</span>
             </label>
-            {!womenOnlyEligible ? (
-              <p className="field-hint u-mt-2">
-                Add “woman” to the gender field in{' '}
-                <Link to="/profile">your profile</Link> to enable women-only
-                rides. Open rides are searched instead.
-              </p>
-            ) : null}
+            <p className="field-hint u-mt-2">
+              This filters rides marked with a women-only preference. It does
+              not verify any participant's gender.
+            </p>
           </div>
 
           <div className="u-flex u-gap-2">
@@ -610,13 +710,13 @@ export default function FindRide() {
 
       {error ? (
         <div className="u-mt-5">
-          <Alert variant="error" title="Could not load rides">
+          <Alert variant="error" title="Could not load ride results">
             {error}
           </Alert>
           <button
             type="button"
             className="btn btn-secondary btn-sm u-mt-3"
-            onClick={() => void searchRides()}
+            onClick={retry}
             disabled={isLoading}
           >
             Try again
@@ -628,6 +728,15 @@ export default function FindRide() {
         <div className="u-mt-5">
           <Alert variant="info" title="Search note">
             {searchNote}
+          </Alert>
+        </div>
+      ) : null}
+
+      {hasNearbyAlternatives ? (
+        <div className="u-mt-5">
+          <Alert variant="info" title="No strong matches">
+            Nearby alternatives are available below. No ride met all of the
+            strongest route and timing criteria for this search.
           </Alert>
         </div>
       ) : null}
@@ -679,7 +788,7 @@ export default function FindRide() {
                     : ''}
                   .
                 </p>
-                <h2 className="section-title u-mt-3">Recommended matches</h2>
+                <h2 className="section-title u-mt-3">Best Matches</h2>
                 <div className="ride-grid u-mt-3">
                   {matches.map((match) => (
                     <RideCard
@@ -692,13 +801,34 @@ export default function FindRide() {
               </section>
             ) : null}
 
+            {hasSearched && visibleNearbyRides.length > 0 ? (
+              <section className="u-mt-6">
+                <p className="field-hint">
+                  Pickup and destination are close to your locations, and the
+                  route direction is compatible.
+                </p>
+                <h2 className="section-title u-mt-3">Nearby Rides</h2>
+                <div className="ride-grid u-mt-3">
+                  {visibleNearbyRides.map((ride) => (
+                    <RideCard
+                      key={ride.id}
+                      ride={ride}
+                      note={nearbyRideNote(ride)}
+                      footer={renderJoinAction(ride)}
+                    />
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
             <section className={hasSearched ? 'u-mt-6' : ''}>
               <h2 className="section-title">
-                {hasSearched ? 'Other eligible rides' : 'All available rides'}
+                {hasSearched ? 'Other Eligible Rides' : 'All Available Rides'}
               </h2>
               <p className="field-hint">
-                Upcoming rides from all accounts with at least one seat free.
-                Clear the filters to restore this full list.
+                {hasSearched
+                  ? 'Bookable rides that did not meet the strongest match criteria. Each card explains why it is listed.'
+                  : 'Upcoming rides from all accounts with at least one seat free.'}
               </p>
               <div className="ride-grid u-mt-3">
                 {(hasSearched ? otherAvailableRides : availableRides).map(
@@ -706,21 +836,24 @@ export default function FindRide() {
                     <RideCard
                       key={ride.id}
                       ride={ride}
+                      note={
+                        hasSearched || ride.driver_id === user?.id
+                          ? otherRideNote(ride)
+                          : undefined
+                      }
                       footer={renderJoinAction(ride)}
                     />
                   ),
                 )}
               </div>
-              {((hasSearched && otherAvailableRides.length === 0) ||
-                (!hasSearched && availableRides.length === 0)) && matches.length === 0 ? (
+              {!hasVisibleRides ? (
                 <div className="empty-state">
                   <span className="empty-state-icon">
                     <RouteIcon width={24} height={24} />
                   </span>
-                  <h2 className="empty-state-title">No rides available yet</h2>
+                  <h2 className="empty-state-title">{emptyStateTitle}</h2>
                   <p className="empty-state-description">
-                    Try clearing your filters, widening your search, or offering
-                    your own ride.
+                    {emptyStateDescription}
                   </p>
                   <Link to="/rides/offer" className="btn btn-primary">
                     Offer a ride

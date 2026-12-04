@@ -7,8 +7,7 @@ def test_verification_and_admin_document_routes_are_not_exposed(
     paths = client.get("/openapi.json").json()["paths"]
 
     assert not any(
-        path.startswith("/api/v1/verifications")
-        or path.startswith("/api/v1/admin/verifications")
+        path.startswith("/api/v1/verifications") or path.startswith("/api/v1/admin/verifications")
         for path in paths
     )
     assert client.get("/api/v1/verifications/me").status_code == 404

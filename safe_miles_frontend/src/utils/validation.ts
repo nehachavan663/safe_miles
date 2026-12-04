@@ -4,6 +4,7 @@ export interface RegisterFormValues {
   email: string
   password: string
   confirmPassword: string
+  gender: string
   acceptTerms: boolean
 }
 

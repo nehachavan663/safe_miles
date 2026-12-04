@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -7,9 +8,14 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.enums import DeliveryChannel, DeliveryStatus, str_enum
 
+if TYPE_CHECKING:
+    from app.models.emergency_alert import EmergencyAlert
+    from app.models.trusted_contact import TrustedContact
+
 
 class EmergencyAlertDelivery(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "emergency_alert_deliveries"
+
     __table_args__ = (
         UniqueConstraint(
             "emergency_alert_id",
@@ -41,7 +47,9 @@ class EmergencyAlertDelivery(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    next_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     failure_code: Mapped[str | None] = mapped_column(String(100), nullable=True)

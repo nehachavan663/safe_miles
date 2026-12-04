@@ -42,9 +42,7 @@ def _passenger_ids(db: Session, ride: Ride) -> set[uuid.UUID]:
     )
 
 
-def create_rating(
-    db: Session, user: User, payload: RatingCreate
-) -> RatingReview:
+def create_rating(db: Session, user: User, payload: RatingCreate) -> RatingReview:
     ride = _completed_ride(db, payload.ride_id)
     is_driver = ride.driver_id == user.id
     passengers = _passenger_ids(db, ride)

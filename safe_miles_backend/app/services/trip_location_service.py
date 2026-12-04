@@ -21,9 +21,7 @@ class TripLocationStateError(Exception):
     pass
 
 
-def _ride_for_participant(
-    db: Session, user: User, ride_id: uuid.UUID
-) -> Ride:
+def _ride_for_participant(db: Session, user: User, ride_id: uuid.UUID) -> Ride:
     ride = db.get(Ride, ride_id)
     if ride is None or not _is_participant(db, ride, user):
         raise TripLocationForbiddenError
@@ -53,9 +51,7 @@ def create_location(
     return location
 
 
-def list_locations(
-    db: Session, user: User, ride_id: uuid.UUID, limit: int
-) -> list[TripLocation]:
+def list_locations(db: Session, user: User, ride_id: uuid.UUID, limit: int) -> list[TripLocation]:
     _ride_for_participant(db, user, ride_id)
     query = (
         select(TripLocation)
@@ -66,9 +62,7 @@ def list_locations(
     return list(db.scalars(query).all())
 
 
-def get_latest_locations(
-    db: Session, user: User, ride_id: uuid.UUID
-) -> LatestTripLocationsRead:
+def get_latest_locations(db: Session, user: User, ride_id: uuid.UUID) -> LatestTripLocationsRead:
     """Return the latest location for each participant in an ongoing trip.
 
     Privacy rules:

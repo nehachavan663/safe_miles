@@ -1,5 +1,6 @@
 import uuid
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import ForeignKey, Integer, Numeric, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -7,13 +8,16 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.enums import BookingStatus, str_enum
 
+if TYPE_CHECKING:
+    from app.models.ride import Ride
+    from app.models.user import User
+
 
 class Booking(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "bookings"
+
     __table_args__ = (
-        UniqueConstraint(
-            "ride_id", "passenger_id", name="uq_booking_ride_passenger"
-        ),
+        UniqueConstraint("ride_id", "passenger_id", name="uq_booking_ride_passenger"),
     )
 
     ride_id: Mapped[uuid.UUID] = mapped_column(
@@ -35,6 +39,4 @@ class Booking(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     ride: Mapped["Ride"] = relationship(back_populates="bookings")
-    passenger: Mapped["User"] = relationship(
-        back_populates="bookings", foreign_keys=[passenger_id]
-    )
+    passenger: Mapped["User"] = relationship(back_populates="bookings", foreign_keys=[passenger_id])

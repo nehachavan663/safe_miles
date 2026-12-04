@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
@@ -12,7 +12,6 @@ from app.models.user import User
 from app.schemas.booking import RequestPassengerRead
 from app.schemas.ride import RideDriverRead
 from app.schemas.trip import TripBookingRead, TripRead
-from app.services.matching_service import is_women_only_eligible
 from app.services.notification_service import notify_many
 
 
@@ -55,20 +54,14 @@ def _booking_read(booking: Booking) -> TripBookingRead:
 
 def _trip_read(ride: Ride, viewer: User) -> TripRead:
     bookings = sorted(
-        (
-            item
-            for item in ride.bookings
-            if item.status in ACTIVE_TRIP_BOOKING_STATUSES
-        ),
+        (item for item in ride.bookings if item.status in ACTIVE_TRIP_BOOKING_STATUSES),
         key=lambda item: item.created_at,
     )
     is_driver = ride.driver_id == viewer.id
     if is_driver:
         own = None
     else:
-        own = next(
-            (item for item in bookings if item.passenger_id == viewer.id), None
-        )
+        own = next((item for item in bookings if item.passenger_id == viewer.id), None)
 
     return TripRead(
         id=ride.id,
@@ -111,11 +104,7 @@ def list_trips(db: Session, user: User) -> list[TripRead]:
         .order_by(Ride.departure_time.desc())
     )
     rides = db.scalars(query).unique().all()
-    return [
-        _trip_read(ride, user)
-        for ride in rides
-        if not ride.women_only or is_women_only_eligible(user)
-    ]
+    return [_trip_read(ride, user) for ride in rides]
 
 
 def get_trip(db: Session, ride_id: uuid.UUID, user: User) -> TripRead:
@@ -124,16 +113,11 @@ def get_trip(db: Session, ride_id: uuid.UUID, user: User) -> TripRead:
         raise TripNotFoundError
     is_driver = ride.driver_id == user.id
     is_passenger = any(
-        item.passenger_id == user.id
-        and item.status in ACTIVE_TRIP_BOOKING_STATUSES
+        item.passenger_id == user.id and item.status in ACTIVE_TRIP_BOOKING_STATUSES
         for item in ride.bookings
     )
-    has_active_booking = any(
-        item.status in ACTIVE_TRIP_BOOKING_STATUSES for item in ride.bookings
-    )
+    has_active_booking = any(item.status in ACTIVE_TRIP_BOOKING_STATUSES for item in ride.bookings)
     if not has_active_booking or (not is_driver and not is_passenger):
-        raise TripNotFoundError
-    if ride.women_only and not is_women_only_eligible(user):
         raise TripNotFoundError
     return _trip_read(ride, user)
 
@@ -191,21 +175,17 @@ def start_trip(db: Session, ride_id: uuid.UUID, driver: User) -> TripRead:
         raise TripForbiddenError("Only the ride's driver can start this trip.")
     if ride.status != RideStatus.SCHEDULED or ride.started_at is not None:
         raise InvalidTripStateError("Only scheduled trips can be started.")
-    if ride.women_only and not is_women_only_eligible(driver):
-        raise TripForbiddenError("The driver is not eligible for a women-only trip.")
 
     window = timedelta(minutes=settings.TRIP_START_WINDOW_MINUTES)
     earliest = ride.departure_time - window
     latest = ride.departure_time + window
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if now < earliest or now > latest:
-        raise InvalidTripStateError(
-            "The trip can only be started within its departure window."
-        )
+        raise InvalidTripStateError("The trip can only be started within its departure window.")
 
     try:
         ride.status = RideStatus.IN_PROGRESS
-        ride.started_at = datetime.now(timezone.utc)
+        ride.started_at = datetime.now(UTC)
         passenger_ids = _confirmed_passenger_ids(db, ride.id)
         notify_many(
             db,
@@ -233,7 +213,7 @@ def complete_trip(db: Session, ride_id: uuid.UUID, driver: User) -> TripRead:
 
     try:
         ride.status = RideStatus.COMPLETED
-        ride.completed_at = datetime.now(timezone.utc)
+        ride.completed_at = datetime.now(UTC)
         bookings = list(
             db.scalars(
                 select(Booking)

@@ -1,5 +1,5 @@
-import uuid
 from datetime import date
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, Date, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -7,21 +7,27 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.enums import UserRole, str_enum
 
+if TYPE_CHECKING:
+    from app.models.booking import Booking
+    from app.models.emergency_alert import EmergencyAlert
+    from app.models.rating_review import RatingReview
+    from app.models.ride import Ride
+    from app.models.ride_request import RideRequest
+    from app.models.safety_report import SafetyReport
+    from app.models.trip_location import TripLocation
+    from app.models.trusted_contact import TrustedContact
+    from app.models.verification import VerificationSubmission
+
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "users"
 
-    email: Mapped[str] = mapped_column(
-        String(255), unique=True, index=True, nullable=False
-    )
-    username: Mapped[str] = mapped_column(
-        String(30), unique=True, index=True, nullable=False
-    )
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    username: Mapped[str] = mapped_column(String(30), unique=True, index=True, nullable=False)
+
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
-    phone: Mapped[str | None] = mapped_column(
-        String(20), unique=True, index=True, nullable=True
-    )
+    phone: Mapped[str | None] = mapped_column(String(20), unique=True, index=True, nullable=True)
     gender: Mapped[str | None] = mapped_column(String(30), nullable=True)
     date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
     role: Mapped[UserRole] = mapped_column(

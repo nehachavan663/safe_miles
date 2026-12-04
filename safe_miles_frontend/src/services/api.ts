@@ -1,7 +1,5 @@
 import axios from 'axios'
 
-import type { CsrfResponse } from '../types'
-
 const CSRF_HEADER = 'X-CSRF-Token'
 const UNSAFE_METHODS = new Set(['post', 'put', 'patch', 'delete'])
 
@@ -14,18 +12,15 @@ export const api = axios.create({
   timeout: 15_000,
 })
 
-let csrfInFlight: Promise<string> | null = null
-
 function fetchCsrfToken(): Promise<string> {
-  if (csrfInFlight === null) {
-    csrfInFlight = api
-      .get<CsrfResponse>('/auth/csrf')
-      .then((response) => response.data.csrf_token)
-      .finally(() => {
-        csrfInFlight = null
-      })
+  const match = document.cookie.match(/(?:^|; )safe_miles_csrf=([^;]+)/)
+  if (match) {
+    return Promise.resolve(decodeURIComponent(match[1]))
   }
-  return csrfInFlight
+  console.log('FETCH CSRF START')
+  return fetch('/api/v1/auth/csrf', { credentials: 'include' })
+    .then((response) => response.json())
+    .then((data) => { console.log('FETCH CSRF DONE'); return data.csrf_token })
 }
 
 api.interceptors.request.use(async (config) => {

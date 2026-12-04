@@ -294,7 +294,7 @@ describe('Find Ride map selection and matching coordinates', () => {
           destination_longitude: 77.63,
           desired_departure_time: expect.any(String),
           seats_required: 1,
-          women_only: true,
+          women_only: false,
         }),
       ),
     )

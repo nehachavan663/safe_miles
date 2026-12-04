@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
@@ -7,14 +7,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.enums import RideRequestStatus, RideStatus
+from app.models.booking import Booking
+from app.models.enums import BookingStatus, RideRequestStatus, RideStatus
+from app.models.rating_review import RatingReview
 from app.models.ride import Ride
 from app.models.ride_request import RideRequest
 from app.models.user import User
 from tests.conftest import build_registration
 
 PASSWORD = "StrongPass1!"
-BASE_TIME = datetime.now(timezone.utc) + timedelta(days=7)
+BASE_TIME = datetime.now(UTC) + timedelta(days=7)
 
 PICKUP_NAME = "Indiranagar, Bengaluru"
 PICKUP_LAT = 12.9719
@@ -224,15 +226,19 @@ def test_authenticated_passenger_receives_ranked_matches_with_explanations(
     scores = [match["compatibility_score"] for match in body["matches"]]
     assert scores == sorted(scores, reverse=True)
     assert body["matches"][0]["ride_id"] == perfect["id"]
-    assert body["matches"][0]["compatibility_score"] == 100.0
+    assert body["matches"][0]["compatibility_score"] == 95.0
 
     best = body["matches"][0]
+    assert best["match_rank"] == 1
     assert best["driver"] == {
         "id": best["driver"]["id"],
         "full_name": "Driver One",
         "username": "driver.one",
         "is_verified": False,
         "verification_status": "not_started",
+        "average_rating": None,
+        "rating_count": 0,
+        "completed_trips": 0,
     }
     assert "email" not in best["driver"]
     assert "phone" not in best["driver"]
@@ -244,10 +250,13 @@ def test_authenticated_passenger_receives_ranked_matches_with_explanations(
     assert best["route_compatibility_score"] > 0
     assert best["time_compatibility_score"] == 100.0
     assert best["proximity_score"] == 100.0
+    assert best["seat_compatibility_score"] == 100.0
+    assert best["trust_score"] == 0.0
     assert best["preference_score"] == 100.0
     assert any("Pickup" in item for item in best["explanations"])
     assert any("Destination" in item for item in best["explanations"])
     assert any("seats are available" in item for item in best["explanations"])
+    assert "Driver has not received ratings yet." in best["explanations"]
     assert "actual road-route overlap" in best["route_estimation_note"]
     assert body["search"]["women_only_eligible"] is True
 
@@ -338,12 +347,10 @@ def test_past_rides_are_excluded(
         full_name="Driver One",
         gender="woman",
     )
-    driver = db_session.scalar(
-        select(User).where(User.email == "driver@example.com")
-    )
+    driver = db_session.scalar(select(User).where(User.email == "driver@example.com"))
     assert driver is not None
 
-    past_time = datetime.now(timezone.utc) - timedelta(minutes=30)
+    past_time = datetime.now(UTC) - timedelta(minutes=30)
     past_ride = Ride(
         driver_id=driver.id,
         origin_name=PICKUP_NAME,
@@ -371,12 +378,10 @@ def test_past_rides_are_excluded(
     )
     body = find_matches(
         client,
-        departure_time=datetime.now(timezone.utc) + timedelta(minutes=1),
+        departure_time=datetime.now(UTC) + timedelta(minutes=1),
         flexibility=60,
     )
-    assert str(past_ride.id) not in {
-        match["ride_id"] for match in body["matches"]
-    }
+    assert str(past_ride.id) not in {match["ride_id"] for match in body["matches"]}
 
 
 def test_insufficient_seat_rides_are_excluded(
@@ -437,7 +442,7 @@ def test_out_of_window_rides_are_excluded(
     assert body["candidates_evaluated"] == 0
 
 
-def test_women_only_eligibility_and_preference_are_enforced(
+def test_women_only_preference_filters_without_gender_gate(
     client: TestClient,
     csrf_headers: dict[str, str],
 ) -> None:
@@ -455,52 +460,35 @@ def test_women_only_eligibility_and_preference_are_enforced(
     register_and_login(
         client,
         csrf_headers,
-        email="eligible@example.com",
-        username="eligible.one",
-        full_name="Eligible One",
-        gender="woman",
-    )
-    eligible_body = find_matches(client, women_only=True)
-    assert eligible_body["total_matches"] == 1
-    assert eligible_body["matches"][0]["ride_id"] == women_ride["id"]
-    assert eligible_body["matches"][0]["women_only"] is True
-
-    register_and_login(
-        client,
-        csrf_headers,
-        email="ineligible@example.com",
-        username="ineligible.one",
-        full_name="Ineligible One",
+        email="passenger@example.com",
+        username="passenger.one",
+        full_name="Passenger One",
         gender="man",
     )
-    ineligible_body = find_matches(client)
-    assert ineligible_body["search"]["women_only_eligible"] is False
-    assert ineligible_body["search"]["eligibility_note"] is not None
-    ride_ids = {match["ride_id"] for match in ineligible_body["matches"]}
-    assert open_ride["id"] in ride_ids
-    assert women_ride["id"] not in ride_ids
+    all_matches = find_matches(client)
+    assert all_matches["total_matches"] == 2
+    assert {item["ride_id"] for item in all_matches["matches"]} == {
+        women_ride["id"],
+        open_ride["id"],
+    }
 
-    forbidden = client.post(
-        "/api/v1/rides/matches",
-        json=match_payload(women_only=True),
+    women_only_matches = find_matches(client, women_only=True)
+    assert women_only_matches["total_matches"] == 1
+    assert women_only_matches["matches"][0]["ride_id"] == women_ride["id"]
+    assert women_only_matches["matches"][0]["women_only"] is True
+    assert women_only_matches["search"]["women_only_eligible"] is True
+
+    cleared = client.put(
+        "/api/v1/users/me",
+        json={"gender": None},
+        headers=csrf_headers,
     )
-    assert forbidden.status_code == 403
-
-    register_and_login(
-        client,
-        csrf_headers,
-        email="missing@example.com",
-        username="missing.one",
-        full_name="Missing One",
-    )
-    missing_body = find_matches(client)
-    assert missing_body["search"]["women_only_eligible"] is False
-    missing_ids = {match["ride_id"] for match in missing_body["matches"]}
-    assert open_ride["id"] in missing_ids
-    assert women_ride["id"] not in missing_ids
+    assert cleared.status_code == 200
+    missing_gender = find_matches(client)
+    assert missing_gender["total_matches"] == 2
 
 
-def test_women_only_ride_creation_does_not_bypass_eligibility(
+def test_any_user_can_create_and_match_women_only_rides(
     client: TestClient,
     csrf_headers: dict[str, str],
 ) -> None:
@@ -517,14 +505,21 @@ def test_women_only_ride_creation_does_not_bypass_eligibility(
     register_and_login(
         client,
         csrf_headers,
-        email="ineligible@example.com",
-        username="ineligible.one",
-        full_name="Ineligible One",
+        email="passenger@example.com",
+        username="passenger.one",
+        full_name="Passenger One",
         gender="man",
     )
-    body = find_matches(client)
-    ride_ids = {match["ride_id"] for match in body["matches"]}
-    assert women_ride["id"] not in ride_ids
+    matches = find_matches(client)
+    assert women_ride["id"] in {item["ride_id"] for item in matches["matches"]}
+
+    own_women_ride = client.post(
+        "/api/v1/rides",
+        json=ride_payload(women_only=True),
+        headers=csrf_headers,
+    )
+    assert own_women_ride.status_code == 201, own_women_ride.text
+    assert own_women_ride.json()["women_only"] is True
 
 
 def test_cancelled_and_rejected_requests_do_not_reduce_availability(
@@ -604,9 +599,7 @@ def test_invalid_stored_coordinates_are_skipped_safely(
         full_name="Driver One",
         gender="woman",
     )
-    driver = db_session.scalar(
-        select(User).where(User.email == "driver@example.com")
-    )
+    driver = db_session.scalar(select(User).where(User.email == "driver@example.com"))
     assert driver is not None
 
     invalid_ride = Ride(
@@ -682,24 +675,15 @@ def test_match_request_validation(
 
     invalid_latitude = match_payload()
     invalid_latitude["pickup_latitude"] = 91
-    assert (
-        client.post("/api/v1/rides/matches", json=invalid_latitude).status_code
-        == 422
-    )
+    assert client.post("/api/v1/rides/matches", json=invalid_latitude).status_code == 422
 
     invalid_longitude = match_payload()
     invalid_longitude["destination_longitude"] = 181
-    assert (
-        client.post("/api/v1/rides/matches", json=invalid_longitude).status_code
-        == 422
-    )
+    assert client.post("/api/v1/rides/matches", json=invalid_longitude).status_code == 422
 
     invalid_seats = match_payload()
     invalid_seats["seats_required"] = 0
-    assert (
-        client.post("/api/v1/rides/matches", json=invalid_seats).status_code
-        == 422
-    )
+    assert client.post("/api/v1/rides/matches", json=invalid_seats).status_code == 422
 
     invalid_flexibility = match_payload()
     invalid_flexibility["time_flexibility_minutes"] = (
@@ -715,14 +699,181 @@ def test_match_request_validation(
 
     naive_departure = match_payload()
     naive_departure["desired_departure_time"] = "2030-01-01T08:00:00"
-    assert (
-        client.post("/api/v1/rides/matches", json=naive_departure).status_code
-        == 422
-    )
+    assert client.post("/api/v1/rides/matches", json=naive_departure).status_code == 422
 
     missing_coordinate = match_payload()
     del missing_coordinate["pickup_latitude"]
-    assert (
-        client.post("/api/v1/rides/matches", json=missing_coordinate).status_code
-        == 422
+    assert client.post("/api/v1/rides/matches", json=missing_coordinate).status_code == 422
+
+
+def test_opposite_direction_route_is_not_a_match(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+) -> None:
+    register_and_login(
+        client,
+        csrf_headers,
+        email="driver@example.com",
+        username="driver.one",
+        full_name="Driver One",
+        gender="woman",
     )
+    create_ride(
+        client,
+        csrf_headers,
+        origin=(DESTINATION_LAT, DESTINATION_LON),
+        destination=(PICKUP_LAT, PICKUP_LON),
+        origin_name=DESTINATION_NAME,
+        destination_name=PICKUP_NAME,
+    )
+
+    register_and_login(
+        client,
+        csrf_headers,
+        email="passenger@example.com",
+        username="passenger.one",
+        full_name="Passenger One",
+        gender="woman",
+    )
+    body = find_matches(client)
+
+    assert body["matches"] == []
+    assert body["candidates_evaluated"] == 1
+
+
+def test_departure_time_tolerance_boundary(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+) -> None:
+    register_and_login(
+        client,
+        csrf_headers,
+        email="driver@example.com",
+        username="driver.one",
+        full_name="Driver One",
+        gender="woman",
+    )
+    create_ride(
+        client,
+        csrf_headers,
+        departure_time=BASE_TIME + timedelta(minutes=30),
+    )
+
+    register_and_login(
+        client,
+        csrf_headers,
+        email="passenger@example.com",
+        username="passenger.one",
+        full_name="Passenger One",
+        gender="woman",
+    )
+    at_boundary = find_matches(client, flexibility=30)
+    assert at_boundary["total_matches"] == 1
+
+    outside_boundary = find_matches(
+        client,
+        departure_time=BASE_TIME - timedelta(seconds=1),
+        flexibility=30,
+    )
+    assert outside_boundary["total_matches"] == 0
+
+
+def test_match_recalculates_seats_from_confirmed_bookings(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+    db_session: Session,
+) -> None:
+    register_and_login(
+        client,
+        csrf_headers,
+        email="driver@example.com",
+        username="driver.one",
+        full_name="Driver One",
+        gender="woman",
+    )
+    ride = create_ride(client, csrf_headers, available_seats=3)
+
+    passenger = register_and_login(
+        client,
+        csrf_headers,
+        email="passenger@example.com",
+        username="passenger.one",
+        full_name="Passenger One",
+        gender="woman",
+    )
+    db_session.add(
+        Booking(
+            ride_id=uuid.UUID(str(ride["id"])),
+            passenger_id=uuid.UUID(str(passenger["id"])),
+            seats_booked=2,
+            total_price=Decimal("500.00"),
+            status=BookingStatus.CONFIRMED,
+        )
+    )
+    db_session.commit()
+
+    two_seats = find_matches(client, seats=2)
+    assert two_seats["matches"] == []
+
+    one_seat = find_matches(client, seats=1)
+    assert one_seat["total_matches"] == 1
+    assert one_seat["matches"][0]["available_seats"] == 1
+
+
+def test_driver_rating_and_completed_trip_statistics_are_aggregated(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+    db_session: Session,
+) -> None:
+    driver = register_and_login(
+        client,
+        csrf_headers,
+        email="driver@example.com",
+        username="driver.one",
+        full_name="Driver One",
+        gender="woman",
+    )
+    matchable_ride = create_ride(client, csrf_headers, available_seats=3)
+    completed_rides = [create_ride(client, csrf_headers) for _ in range(3)]
+    for ride in completed_rides:
+        stored = db_session.get(Ride, uuid.UUID(str(ride["id"])))
+        assert stored is not None
+        stored.status = RideStatus.COMPLETED
+    db_session.commit()
+
+    passenger = register_and_login(
+        client,
+        csrf_headers,
+        email="passenger@example.com",
+        username="passenger.one",
+        full_name="Passenger One",
+        gender="woman",
+    )
+    for ride, rating in zip(completed_rides, [5, 4, 3], strict=True):
+        db_session.add(
+            RatingReview(
+                ride_id=uuid.UUID(str(ride["id"])),
+                reviewer_id=uuid.UUID(str(passenger["id"])),
+                reviewee_id=uuid.UUID(str(driver["id"])),
+                rating=rating,
+            )
+        )
+    db_session.commit()
+
+    body = find_matches(client)
+    assert [item["ride_id"] for item in body["matches"]] == [matchable_ride["id"]]
+    best = body["matches"][0]
+    assert best["driver"]["average_rating"] == 4.0
+    assert best["driver"]["rating_count"] == 3
+    assert best["driver"]["completed_trips"] == 3
+    assert best["trust_score"] > 0
+    assert "Driver has a 4.0 average rating from 3 reviews." in best["explanations"]
+    assert "Driver has completed 3 trips." in best["explanations"]
+    assert "email" not in best["driver"]
+    assert "phone" not in best["driver"]
+
+    detail = client.get(f"/api/v1/rides/{matchable_ride['id']}")
+    assert detail.status_code == 200
+    assert detail.json()["driver"]["average_rating"] == 4.0
+    assert detail.json()["driver"]["rating_count"] == 3
+    assert detail.json()["driver"]["completed_trips"] == 3

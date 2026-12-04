@@ -51,7 +51,7 @@ describe('public pages', () => {
       screen.getAllByRole('link', { name: /sign in/i }).length,
     ).toBeGreaterThan(0)
     expect(
-      screen.getByRole('heading', { name: /women-only ride matching/i }),
+      screen.getByRole('heading', { name: /smart ride matching/i }),
     ).toBeInTheDocument()
   })
 
@@ -67,8 +67,33 @@ describe('public pages', () => {
     expect(screen.getByText('Create a password.')).toBeInTheDocument()
     expect(screen.getByText('Confirm your password.')).toBeInTheDocument()
     expect(
+      screen.queryByText('Select your gender.'),
+    ).not.toBeInTheDocument()
+    expect(
       screen.getByText(/please accept the terms and privacy notice/i),
     ).toBeInTheDocument()
+  })
+
+  it('registers any supported gender without a platform restriction', async () => {
+    const user = userEvent.setup()
+    const register = vi.fn().mockResolvedValue(undefined)
+    renderPage(<Register />, makeAuth({ register }), ['/register'])
+
+    await user.type(screen.getByLabelText('Full name'), 'Aarohi Sharma')
+    await user.type(screen.getByLabelText('Username'), 'aarohi.sharma')
+    await user.type(screen.getByLabelText('Email address'), 'aarohi@example.com')
+    await user.selectOptions(screen.getByLabelText('Gender'), 'non_binary')
+    await user.type(screen.getByLabelText('Password'), 'StrongPass1!')
+    await user.type(screen.getByLabelText('Confirm password'), 'StrongPass1!')
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: /create account/i }))
+
+    expect(register).toHaveBeenCalledWith(
+      expect.objectContaining({ gender: 'non_binary' }),
+    )
+    expect(
+      screen.queryByText(/available only to women/i),
+    ).not.toBeInTheDocument()
   })
 
   it('rejects weak and mismatched registration passwords', async () => {

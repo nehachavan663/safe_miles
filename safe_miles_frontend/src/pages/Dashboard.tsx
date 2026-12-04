@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { Alert } from '../components/Alert'
@@ -339,13 +339,13 @@ function OngoingTripCard({ trip }: { trip: Trip }) {
 export default function Dashboard() {
   const { user } = useAuth()
   const { data, isRefreshing, reload } = useDashboardData(user?.id)
+  const [currentDateLabel] = useState(() => formatDate(new Date().toISOString()))
 
   if (!user) {
     return null
   }
 
   const firstName = getFirstName(user.full_name)
-  const currentDateLabel = formatDate(new Date().toISOString())
   const trips = data.trips.data ?? []
   const bookings = data.bookings.data ?? []
   const incomingRequests = data.incomingRequests.data ?? []

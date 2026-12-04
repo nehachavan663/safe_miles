@@ -1,6 +1,7 @@
 import type { ComponentType, SVGProps } from 'react'
 
 import {
+  AlertCircleIcon,
   BellIcon,
   DashboardIcon,
   InboxIcon,
@@ -72,6 +73,12 @@ export const dashboardNavigation: DashboardNavItem[] = [
     label: 'Safety & Emergency',
     to: '/safety',
     icon: ShieldIcon,
+    available: true,
+  },
+  {
+    label: 'SOS Emergency',
+    to: '/safety/sos',
+    icon: AlertCircleIcon,
     available: true,
   },
   {

@@ -3,11 +3,13 @@ import type { ReactNode } from 'react'
 import {
   ArrowRightIcon,
   CalendarIcon,
+  CheckIcon,
   MapPinIcon,
   ShieldIcon,
   SparklesIcon,
+  StarIcon,
 } from './Icons'
-import type { Ride, RideMatch } from '../types'
+import type { Ride, RideDriver, RideMatch } from '../types'
 import { formatCurrency, formatDateTime } from '../utils/format'
 import { formatVehicleDetails } from '../utils/vehicles'
 
@@ -18,12 +20,33 @@ function rideStatusClass(status: string): string {
   return 'badge badge-primary'
 }
 
+function driverRatingLabel(driver: RideDriver): string {
+  if (
+    driver.average_rating != null &&
+    driver.rating_count != null &&
+    driver.rating_count > 0
+  ) {
+    const reviews =
+      driver.rating_count === 1
+        ? '1 review'
+        : `${driver.rating_count} reviews`
+    return `${driver.average_rating.toFixed(1)} · ${reviews}`
+  }
+  return 'Not rated yet'
+}
+
+function completedTripLabel(count: number): string {
+  return `${count} completed ${count === 1 ? 'trip' : 'trips'}`
+}
+
 export function RideCard({
   ride,
   footer,
+  note,
 }: {
   ride: Ride | RideMatch
   footer?: ReactNode
+  note?: string
 }) {
   const match = 'ride_id' in ride ? ride : null
 
@@ -54,6 +77,17 @@ export function RideCard({
         {formatVehicleDetails(ride.vehicle_make, ride.vehicle_type)}
         {ride.vehicle_plate ? ` · ${ride.vehicle_plate}` : ''}
       </p>
+      {ride.pickup_distance_km != null || ride.destination_distance_km != null ? (
+        <p className="ride-meta ride-distance">
+          <MapPinIcon width={14} height={14} />
+          {ride.pickup_distance_km != null
+            ? `Pickup ${ride.pickup_distance_km.toFixed(1)} km away`
+            : 'Pickup distance unavailable'}
+          {ride.destination_distance_km != null
+            ? ` · Destination ${ride.destination_distance_km.toFixed(1)} km away`
+            : ''}
+        </p>
+      ) : null}
 
       <div className="ride-stats">
         <span>
@@ -67,16 +101,34 @@ export function RideCard({
       </div>
 
       <p className="ride-driver">
-        Offered by <strong>{ride.driver.full_name}</strong>
+        Offered by <strong>{ride.driver.full_name}</strong> (@
+        {ride.driver.username})
         {ride.driver.is_verified ? (
           <span className="badge badge-live">Verified</span>
         ) : null}
       </p>
 
+      {ride.driver.rating_count != null ||
+      ride.driver.completed_trips != null ? (
+        <div className="ride-trust">
+          <span>
+            <StarIcon width={13} height={13} />
+            {driverRatingLabel(ride.driver)}
+          </span>
+          {ride.driver.completed_trips != null ? (
+            <span>
+              <CheckIcon width={13} height={13} />
+              {completedTripLabel(ride.driver.completed_trips)}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
       {match ? (
         <div className="ride-match-summary">
           <p className="ride-match-score">
             <SparklesIcon width={14} height={14} />
+            {match.match_rank ? `#${match.match_rank} · ` : ''}
             {Math.round(match.compatibility_score)}% compatibility
           </p>
           <ul>
@@ -86,6 +138,8 @@ export function RideCard({
           </ul>
         </div>
       ) : null}
+
+      {note ? <p className="ride-note">{note}</p> : null}
 
       {footer ? <div className="ride-actions">{footer}</div> : null}
     </article>

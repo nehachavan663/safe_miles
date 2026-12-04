@@ -73,7 +73,5 @@ def create_trip_location(
             status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found."
         ) from exc
     except TripLocationStateError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return TripLocationRead.model_validate(location)

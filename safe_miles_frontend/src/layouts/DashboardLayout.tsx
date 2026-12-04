@@ -5,9 +5,9 @@ import { LogOutIcon, MenuIcon, XIcon } from '../components/Icons'
 import { Logo } from '../components/Logo'
 import ThemeToggle from '../components/ThemeToggle'
 import { useAuth } from '../hooks/useAuth'
+import { getFirstName, getInitials } from '../utils/format'
 import { dashboardNavigation } from '../utils/navigation'
 import type { DashboardNavItem } from '../utils/navigation'
-import { getFirstName, getInitials } from '../utils/format'
 
 export default function DashboardLayout() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)

@@ -1,27 +1,15 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
-const PASSWORD = 'StrongPass1!'
-
-async function registerAndLogin(page: Page, suffix: string) {
-  const email = `dashboard.e2e${suffix}@example.com`
-  await page.goto('/register')
-  await page.locator('#full-name').fill('Dashboard E2E')
-  await page.locator('#username').fill(`dashboard.e2e${suffix}`)
-  await page.locator('#email').fill(email)
-  await page.locator('#password').fill(PASSWORD)
-  await page.locator('#confirm-password').fill(PASSWORD)
-  await page.locator('.checkbox-field input[type="checkbox"]').check()
-  await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page).toHaveURL(/\/login$/)
-
-  await page.locator('#email').fill(email)
-  await page.locator('#password').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page).toHaveURL(/\/dashboard$/)
-}
+import { registerAndLogin } from './support/registration.js'
 
 test('dashboard is responsive and switches theme', async ({ page }) => {
-  await registerAndLogin(page, String(Date.now()))
+  const suffix = String(Date.now())
+  await registerAndLogin(page, {
+    fullName: 'Dashboard E2E',
+    username: `dashboard.e2e${suffix}`,
+    email: `dashboard.e2e${suffix}@example.com`,
+    gender: 'woman',
+  })
 
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/dashboard')

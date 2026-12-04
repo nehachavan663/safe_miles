@@ -51,9 +51,7 @@ def haversine_km(
 
     haversine = (
         math.sin(delta_lat / 2.0) ** 2
-        + math.cos(lat_a_rad)
-        * math.cos(lat_b_rad)
-        * math.sin(delta_lon / 2.0) ** 2
+        + math.cos(lat_a_rad) * math.cos(lat_b_rad) * math.sin(delta_lon / 2.0) ** 2
     )
     haversine = min(1.0, max(0.0, haversine))
     return 2.0 * EARTH_RADIUS_KM * math.asin(math.sqrt(haversine))
@@ -77,9 +75,9 @@ def initial_bearing_degrees(
     delta_lon = math.radians(lon_b - lon_a)
 
     x = math.sin(delta_lon) * math.cos(lat_b_rad)
-    y = math.cos(lat_a_rad) * math.sin(lat_b_rad) - math.sin(
-        lat_a_rad
-    ) * math.cos(lat_b_rad) * math.cos(delta_lon)
+    y = math.cos(lat_a_rad) * math.sin(lat_b_rad) - math.sin(lat_a_rad) * math.cos(
+        lat_b_rad
+    ) * math.cos(delta_lon)
     return (math.degrees(math.atan2(x, y)) + 360.0) % 360.0
 
 

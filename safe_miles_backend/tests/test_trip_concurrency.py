@@ -1,7 +1,7 @@
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -49,7 +49,7 @@ def _build_trip():
             destination_name="Trip Concurrency Destination",
             destination_latitude=Decimal("13.082700"),
             destination_longitude=Decimal("77.587100"),
-            departure_time=datetime.now(timezone.utc) + timedelta(minutes=10),
+            departure_time=datetime.now(UTC) + timedelta(minutes=10),
             available_seats=2,
             capacity_seats=3,
             price_per_seat=Decimal("25.00"),
@@ -90,9 +90,7 @@ def _cleanup(ride_id: uuid.UUID, user_ids: list[uuid.UUID]) -> None:
         session.close()
 
 
-def _start_in_thread(
-    ride_id: uuid.UUID, driver_id: uuid.UUID, barrier: threading.Barrier
-) -> str:
+def _start_in_thread(ride_id: uuid.UUID, driver_id: uuid.UUID, barrier: threading.Barrier) -> str:
     session = SessionLocal()
     try:
         barrier.wait(timeout=10)
@@ -126,17 +124,18 @@ def _complete_in_thread(
         session.close()
 
 
-def _notification_count(
-    session, user_id: uuid.UUID, notification_type: str
-) -> int:
-    return session.scalar(
-        select(func.count())
-        .select_from(Notification)
-        .where(
-            Notification.user_id == user_id,
-            Notification.type == notification_type,
+def _notification_count(session, user_id: uuid.UUID, notification_type: str) -> int:
+    return (
+        session.scalar(
+            select(func.count())
+            .select_from(Notification)
+            .where(
+                Notification.user_id == user_id,
+                Notification.type == notification_type,
+            )
         )
-    ) or 0
+        or 0
+    )
 
 
 def test_concurrent_start_and_complete_are_idempotent() -> None:
@@ -180,9 +179,7 @@ def test_concurrent_start_and_complete_are_idempotent() -> None:
             assert ride is not None
             assert ride.status == RideStatus.COMPLETED
             assert ride.completed_at is not None
-            booking = session.scalar(
-                select(Booking).where(Booking.ride_id == ride_id)
-            )
+            booking = session.scalar(select(Booking).where(Booking.ride_id == ride_id))
             assert booking is not None
             assert booking.status == BookingStatus.COMPLETED
             for user_id in (driver_id, passenger_id):

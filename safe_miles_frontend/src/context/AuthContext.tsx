@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import {
@@ -46,47 +46,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const login = useCallback(async (payload: LoginPayload) => {
+  async function login(payload: LoginPayload) {
     const currentUser = await loginAccount(payload)
     setUser(currentUser)
     return currentUser
-  }, [])
+  }
 
-  const register = useCallback(async (payload: RegisterPayload) => {
+  async function register(payload: RegisterPayload) {
     return registerAccount(payload)
-  }, [])
+  }
 
-  const logout = useCallback(async () => {
+  async function logout() {
     try {
       await logoutAccount()
     } finally {
       setUser(null)
     }
-  }, [])
+  }
 
-  const updateProfile = useCallback(async (payload: UpdateProfilePayload) => {
+  async function updateProfile(payload: UpdateProfilePayload) {
     const updated = await updateCurrentUser(payload)
     setUser(updated)
     return updated
-  }, [])
+  }
 
-  const refreshUser = useCallback(async () => {
+  async function refreshUser() {
     const currentUser = await fetchCurrentUser()
     setUser(currentUser)
-  }, [])
+  }
 
-  const value = useMemo<AuthContextValue>(
-    () => ({
-      user,
-      isLoading,
-      login,
-      register,
-      logout,
-      updateProfile,
-      refreshUser,
-    }),
-    [user, isLoading, login, register, logout, updateProfile, refreshUser],
-  )
+  const value: AuthContextValue = {
+    user,
+    isLoading,
+    login,
+    register,
+    logout,
+    updateProfile,
+    refreshUser,
+  }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

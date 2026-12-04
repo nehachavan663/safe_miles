@@ -101,9 +101,7 @@ def test_two_accounts_offer_find_request_and_driver_decision_flow(
     assert 0 <= approved_match["compatibility_score"] <= 100
     assert approved_match["explanations"]
 
-    first_request = request_join(
-        client, csrf_headers, approved_ride["id"], seats=2
-    )
+    first_request = request_join(client, csrf_headers, approved_ride["id"], seats=2)
     assert first_request.status_code == 201, first_request.text
     first_body = first_request.json()
     assert first_body["status"] == RideRequestStatus.PENDING
@@ -115,9 +113,7 @@ def test_two_accounts_offer_find_request_and_driver_decision_flow(
     assert incoming.status_code == 200
     assert [item["id"] for item in incoming.json()] == [first_body["id"]]
 
-    approved = decide(
-        client, csrf_headers, first_body["id"], "approve"
-    )
+    approved = decide(client, csrf_headers, first_body["id"], "approve")
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == RideRequestStatus.APPROVED
 
@@ -141,17 +137,13 @@ def test_two_accounts_offer_find_request_and_driver_decision_flow(
     passenger_bookings = client.get("/api/v1/rides/bookings/mine")
     assert [item["id"] for item in passenger_bookings.json()] == [booking["id"]]
 
-    second_request = request_join(
-        client, csrf_headers, rejected_ride["id"], seats=1
-    )
+    second_request = request_join(client, csrf_headers, rejected_ride["id"], seats=1)
     assert second_request.status_code == 201, second_request.text
     second_body = second_request.json()
     assert second_body["status"] == RideRequestStatus.PENDING
 
     login(client, csrf_headers, DRIVER_EMAIL)
-    rejected = decide(
-        client, csrf_headers, second_body["id"], "reject"
-    )
+    rejected = decide(client, csrf_headers, second_body["id"], "reject")
     assert rejected.status_code == 200, rejected.text
     assert rejected.json()["status"] == RideRequestStatus.REJECTED
 
@@ -161,9 +153,7 @@ def test_two_accounts_offer_find_request_and_driver_decision_flow(
     assert db_session.get(RideRequest, uuid.UUID(second_body["id"])).status == (
         RideRequestStatus.REJECTED
     )
-    assert client.get("/api/v1/rides/bookings/mine").json() == [
-        booking
-    ]
+    assert client.get("/api/v1/rides/bookings/mine").json() == [booking]
 
     login(client, csrf_headers, PASSENGER_EMAIL)
     final_outgoing = {
@@ -174,15 +164,13 @@ def test_two_accounts_offer_find_request_and_driver_decision_flow(
         first_body["id"]: RideRequestStatus.APPROVED,
         second_body["id"]: RideRequestStatus.REJECTED,
     }
-    assert [
-        item["id"] for item in client.get("/api/v1/rides/bookings/mine").json()
-    ] == [booking["id"]]
+    assert [item["id"] for item in client.get("/api/v1/rides/bookings/mine").json()] == [
+        booking["id"]
+    ]
     assert (
         db_session.query(Booking)
         .filter(
-            Booking.ride_id.in_(
-                [uuid.UUID(approved_ride["id"]), uuid.UUID(rejected_ride["id"])]
-            )
+            Booking.ride_id.in_([uuid.UUID(approved_ride["id"]), uuid.UUID(rejected_ride["id"])])
         )
         .count()
         == 1

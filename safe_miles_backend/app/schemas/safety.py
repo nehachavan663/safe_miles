@@ -5,7 +5,12 @@ from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.models.enums import DeliveryChannel, DeliveryStatus, EmergencyAlertStatus, SafetyReportStatus
+from app.models.enums import (
+    DeliveryChannel,
+    DeliveryStatus,
+    EmergencyAlertStatus,
+    SafetyReportStatus,
+)
 from app.schemas.user import normalize_full_name, normalize_phone
 
 
@@ -131,14 +136,19 @@ class LatestTripLocationsRead(BaseModel):
     pending_user_ids: list[uuid.UUID]
 
 
+ExternalDeliveryState = Literal[
+    "none", "unavailable", "queued", "accepted", "partial", "delivered", "failed"
+]
+DeliveryMode = Literal["disabled", "mock", "sandbox", "live"]
+
+
 class EmergencyAlertCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ride_id: uuid.UUID | None = None
     latitude: Decimal | None = Field(default=None, ge=-90, le=90, decimal_places=6)
-    longitude: Decimal | None = Field(
-        default=None, ge=-180, le=180, decimal_places=6
-    )
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180, decimal_places=6)
+    accuracy: Decimal | None = Field(default=None, ge=0, le=100000, decimal_places=2)
     message: str | None = Field(default=None, max_length=400)
 
     @field_validator("message")
@@ -208,13 +218,41 @@ class EmergencyDeliveryRead(BaseModel):
         )
 
 
-class EmergencyAlertResponse(BaseModel):
+class EmergencyLocationInfo(BaseModel):
+    available: bool
+    latitude: Decimal | None = None
+    longitude: Decimal | None = None
+    accuracy: Decimal | None = None
+    recorded_at: datetime | None = None
+    is_stale: bool = False
+    note: str | None = None
+
+
+class EmergencyAccessSummary(BaseModel):
+    issued: int = 0
+    active: int = 0
+    revoked: int = 0
+    expired: int = 0
+
+
+class EmergencyAlertDeliveryState(BaseModel):
+    external_delivery: ExternalDeliveryState = "none"
+    delivery_mode: DeliveryMode = "disabled"
+    deliveries: list[EmergencyDeliveryRead] = Field(default_factory=list)
+
+
+class EmergencyAlertDetail(EmergencyAlertDeliveryState):
+    alert: EmergencyAlertRead
+    location: EmergencyLocationInfo
+    access: EmergencyAccessSummary
+
+
+class EmergencyAlertResponse(EmergencyAlertDeliveryState):
     alert: EmergencyAlertRead
     in_app_notifications_created: int
-    external_delivery: Literal["none", "unavailable", "queued", "disabled", "failed"]
-    deliveries: list[EmergencyDeliveryRead] = Field(default_factory=list)
     location_available: bool = False
     location_note: str | None = None
+    is_stale: bool = False
 
 
 class EmergencyAccessRead(BaseModel):

@@ -7,11 +7,14 @@ import { useToast } from '../hooks/useToast'
 import { getApiErrorMessage } from '../services/api'
 import {
   fetchAdminEmergencyAlerts,
+  fetchAdminEmergencyMonitoring,
   fetchAdminSafetyReports,
   resolveAdminEmergencyAlert,
+  retryAdminEmergencyDeliveries,
   reviewSafetyReport,
 } from '../services/safety'
 import type {
+  AdminEmergencyAlertRead,
   EmergencyAlert,
   EmergencyAlertStatus,
   SafetyReport,
@@ -24,14 +27,18 @@ export default function Admin() {
   const { notify } = useToast()
   const [reports, setReports] = useState<SafetyReport[]>([])
   const [alerts, setAlerts] = useState<EmergencyAlert[]>([])
+  const [monitoring, setMonitoring] = useState<
+    Record<string, AdminEmergencyAlertRead>
+  >({})
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [busyKey, setBusyKey] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const [reportsResult, alertsResult] = await Promise.allSettled([
+    const [reportsResult, alertsResult, monitoringResult] = await Promise.allSettled([
       fetchAdminSafetyReports(),
       fetchAdminEmergencyAlerts(),
+      fetchAdminEmergencyMonitoring(),
     ])
     if (reportsResult.status === 'fulfilled') {
       setReports(reportsResult.value)
@@ -40,6 +47,13 @@ export default function Admin() {
     }
     if (alertsResult.status === 'fulfilled') {
       setAlerts(alertsResult.value)
+    }
+    if (monitoringResult.status === 'fulfilled') {
+      setMonitoring(
+        Object.fromEntries(
+          monitoringResult.value.map((item) => [item.alert.id, item]),
+        ),
+      )
     }
     setIsLoading(false)
   }, [])
@@ -84,6 +98,28 @@ export default function Admin() {
     } catch (resolveError) {
       notify(
         getApiErrorMessage(resolveError, 'We could not update this alert.'),
+        'error',
+      )
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  async function retryDeliveries(alertId: string) {
+    const key = `${alertId}:retry`
+    if (busyKey) return
+    setBusyKey(key)
+    setError('')
+    try {
+      const result = await retryAdminEmergencyDeliveries(alertId)
+      notify(
+        `Requeued ${result.requeued} delivery record(s); ${result.skipped} skipped.`,
+        'success',
+      )
+      await load()
+    } catch (retryError) {
+      notify(
+        getApiErrorMessage(retryError, 'We could not retry these deliveries.'),
         'error',
       )
     } finally {
@@ -220,27 +256,52 @@ export default function Admin() {
                       <span className="health-status">
                         {formatDateTime(alert.triggered_at)}
                       </span>
+                      {monitoring[alert.id] ? (
+                        <p className="field-hint u-mt-1">
+                          SMS {monitoring[alert.id].counts.sms} · Email{' '}
+                          {monitoring[alert.id].counts.email} · Accepted{' '}
+                          {monitoring[alert.id].counts.accepted} · Delivered{' '}
+                          {monitoring[alert.id].counts.confirmed} · Failed{' '}
+                          {monitoring[alert.id].counts.failed} · Retrying{' '}
+                          {monitoring[alert.id].counts.retrying} · Links{' '}
+                          {monitoring[alert.id].active_tokens}
+                        </p>
+                      ) : null}
                     </div>
-                    {alert.status === 'active' ? (
-                      <div>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          onClick={() => void resolve(alert, 'resolved')}
-                          disabled={busyKey !== null}
-                        >
-                          Mark resolved
-                        </button>
+                    <div>
+                      {monitoring[alert.id] &&
+                      (monitoring[alert.id].counts.failed > 0 ||
+                        monitoring[alert.id].counts.retrying > 0) ? (
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
-                          onClick={() => void resolve(alert, 'false_alarm')}
+                          onClick={() => void retryDeliveries(alert.id)}
                           disabled={busyKey !== null}
                         >
-                          False alarm
+                          Retry delivery
                         </button>
-                      </div>
-                    ) : null}
+                      ) : null}
+                      {alert.status === 'active' ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => void resolve(alert, 'resolved')}
+                            disabled={busyKey !== null}
+                          >
+                            Mark resolved
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => void resolve(alert, 'false_alarm')}
+                            disabled={busyKey !== null}
+                          >
+                            False alarm
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
                   </li>
                 ))}
               </ul>

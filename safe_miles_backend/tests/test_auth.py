@@ -1,6 +1,7 @@
 import uuid
 from datetime import timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -26,6 +27,7 @@ def test_successful_registration(
     body = response.json()
     assert body["email"] == "aarohi@example.com"
     assert body["username"] == "aarohi.sharma"
+    assert body["gender"] == "woman"
     assert body["role"] == "passenger"
     assert body["is_active"] is True
     assert body["created_at"]
@@ -33,6 +35,7 @@ def test_successful_registration(
     assert "password_hash" not in body
 
     stored = db_session.query(User).filter(User.email == "aarohi@example.com").one()
+    assert stored.gender == "woman"
     assert stored.password_hash != registration_payload["password"]
     assert stored.password_hash.startswith("$argon2")
     assert verify_password(str(registration_payload["password"]), stored.password_hash)
@@ -120,6 +123,46 @@ def test_registration_requires_terms(
     )
 
     assert response.status_code == 422
+
+
+def test_registration_without_gender_succeeds(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+) -> None:
+    payload = build_registration()
+    payload.pop("gender")
+
+    response = client.post(
+        "/api/v1/auth/register",
+        json=payload,
+        headers=csrf_headers,
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["gender"] is None
+
+
+@pytest.mark.parametrize(
+    "gender",
+    ["woman", "man", "non_binary", "prefer_not_to_say"],
+)
+def test_registration_accepts_every_supported_gender(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+    gender: str,
+) -> None:
+    response = client.post(
+        "/api/v1/auth/register",
+        json=build_registration(
+            email=f"{gender}@example.com",
+            username=f"{gender}.user",
+            gender=gender,
+        ),
+        headers=csrf_headers,
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["gender"] == gender
 
 
 def test_registration_requires_csrf_token(

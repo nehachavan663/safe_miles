@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -8,9 +9,14 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.enums import RideRequestStatus, str_enum
 
+if TYPE_CHECKING:
+    from app.models.ride import Ride
+    from app.models.user import User
+
 
 class RideRequest(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "ride_requests"
+
     __table_args__ = (
         Index(
             "uq_active_ride_request",

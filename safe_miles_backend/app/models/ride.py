@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     Boolean,
@@ -16,16 +17,21 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.enums import RideStatus, str_enum
 
+if TYPE_CHECKING:
+    from app.models.booking import Booking
+    from app.models.emergency_alert import EmergencyAlert
+    from app.models.rating_review import RatingReview
+    from app.models.ride_request import RideRequest
+    from app.models.safety_report import SafetyReport
+    from app.models.trip_location import TripLocation
+    from app.models.user import User
+
 
 class Ride(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "rides"
     __table_args__ = (
-        CheckConstraint(
-            "available_seats >= 0", name="ck_rides_available_seats_nonnegative"
-        ),
-        CheckConstraint(
-            "capacity_seats >= 1", name="ck_rides_capacity_seats_positive"
-        ),
+        CheckConstraint("available_seats >= 0", name="ck_rides_available_seats_nonnegative"),
+        CheckConstraint("capacity_seats >= 1", name="ck_rides_capacity_seats_positive"),
     )
     driver_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
@@ -34,12 +40,8 @@ class Ride(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     origin_latitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
     origin_longitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
     destination_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    destination_latitude: Mapped[Decimal] = mapped_column(
-        Numeric(9, 6), nullable=False
-    )
-    destination_longitude: Mapped[Decimal] = mapped_column(
-        Numeric(9, 6), nullable=False
-    )
+    destination_latitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
+    destination_longitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
     departure_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
@@ -69,12 +71,8 @@ class Ride(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     hidden_from_owner_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     driver: Mapped["User"] = relationship(
         back_populates="rides_as_driver", foreign_keys=[driver_id]
@@ -88,12 +86,8 @@ class Ride(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     trip_locations: Mapped[list["TripLocation"]] = relationship(
         back_populates="ride", cascade="all, delete-orphan"
     )
-    safety_reports: Mapped[list["SafetyReport"]] = relationship(
-        back_populates="ride"
-    )
-    emergency_alerts: Mapped[list["EmergencyAlert"]] = relationship(
-        back_populates="ride"
-    )
+    safety_reports: Mapped[list["SafetyReport"]] = relationship(back_populates="ride")
+    emergency_alerts: Mapped[list["EmergencyAlert"]] = relationship(back_populates="ride")
     reviews: Mapped[list["RatingReview"]] = relationship(
         back_populates="ride", cascade="all, delete-orphan"
     )

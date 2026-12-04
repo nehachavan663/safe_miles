@@ -1,11 +1,13 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from app.algorithms.compatibility import (
+    driver_trust_compatibility,
     preference_compatibility,
     proximity_compatibility,
+    seat_availability_compatibility,
     weighted_compatibility,
 )
 from app.algorithms.geo import (
@@ -24,7 +26,7 @@ from app.services.matching_service import (
     has_sufficient_seats,
 )
 
-BASE_TIME = datetime(2030, 1, 1, 8, 0, tzinfo=timezone.utc)
+BASE_TIME = datetime(2030, 1, 1, 8, 0, tzinfo=UTC)
 
 
 def test_haversine_identical_coordinates_returns_zero() -> None:
@@ -110,7 +112,7 @@ def test_time_compatibility_outside_window_is_ineligible() -> None:
 def test_time_compatibility_handles_timezone_offsets() -> None:
     india_time = timezone(timedelta(hours=5, minutes=30))
     desired = datetime(2030, 1, 1, 13, 30, tzinfo=india_time)
-    ride = datetime(2030, 1, 1, 8, 0, tzinfo=timezone.utc)
+    ride = datetime(2030, 1, 1, 8, 0, tzinfo=UTC)
     result = evaluate_time_compatibility(desired, ride, 15)
     assert result.difference_minutes == pytest.approx(0.0)
     assert result.within_window is True
@@ -181,30 +183,44 @@ def test_preference_compatibility() -> None:
 
 
 def test_weighted_compatibility_perfect_score_is_one_hundred() -> None:
-    result = weighted_compatibility(1.0, 1.0, 1.0, 1.0)
+    result = weighted_compatibility(1.0, 1.0, 1.0, 1.0, 1.0, 1.0)
     assert result.final_score == pytest.approx(100.0)
     assert 0.0 <= result.final_score <= 100.0
 
 
 def test_weighted_compatibility_partial_score_is_bounded() -> None:
-    result = weighted_compatibility(0.5, 0.5, 0.5, 0.5)
+    result = weighted_compatibility(0.5, 0.5, 0.5, 0.5, 0.5, 0.5)
     assert result.final_score == pytest.approx(50.0)
     assert 0.0 <= result.final_score <= 100.0
 
 
 def test_weighted_compatibility_clamps_out_of_range_components() -> None:
-    high = weighted_compatibility(2.0, 2.0, 2.0, 2.0)
-    low = weighted_compatibility(-1.0, -1.0, -1.0, -1.0)
+    high = weighted_compatibility(2.0, 2.0, 2.0, 2.0, 2.0, 2.0)
+    low = weighted_compatibility(-1.0, -1.0, -1.0, -1.0, -1.0, -1.0)
     assert high.final_score == pytest.approx(100.0)
     assert low.final_score == pytest.approx(0.0)
 
 
 def test_weighted_compatibility_lower_for_larger_distance_and_time() -> None:
-    closer = weighted_compatibility(0.9, 0.9, 0.9, 1.0)
-    farther = weighted_compatibility(0.9, 0.9, 0.2, 1.0)
-    later = weighted_compatibility(0.9, 0.2, 0.9, 1.0)
+    closer = weighted_compatibility(0.9, 0.9, 0.9, 1.0, 1.0, 1.0)
+    farther = weighted_compatibility(0.9, 0.9, 0.2, 1.0, 1.0, 1.0)
+    later = weighted_compatibility(0.9, 0.2, 0.9, 1.0, 1.0, 1.0)
     assert closer.final_score > farther.final_score
     assert closer.final_score > later.final_score
+
+
+def test_seat_availability_compatibility_uses_free_capacity_share() -> None:
+    assert seat_availability_compatibility(3, 3) == pytest.approx(1.0)
+    assert seat_availability_compatibility(1, 3) == pytest.approx(1 / 3)
+    assert seat_availability_compatibility(0, 3) == pytest.approx(0.0)
+    assert seat_availability_compatibility(1, 0) == pytest.approx(0.0)
+
+
+def test_driver_trust_compatibility_does_not_invent_missing_data() -> None:
+    assert driver_trust_compatibility(None, 0, 0) == pytest.approx(0.0)
+    assert driver_trust_compatibility(5.0, 1, 0) == pytest.approx(0.15)
+    assert driver_trust_compatibility(5.0, 5, 0) == pytest.approx(0.75)
+    assert driver_trust_compatibility(4.8, 12, 20) == pytest.approx(0.97)
 
 
 def test_seat_availability_helpers() -> None:

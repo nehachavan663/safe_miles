@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,7 +23,6 @@ from tests.test_matching_api import (
     create_ride,
     login,
     register_and_login,
-    set_gender,
 )
 
 
@@ -81,7 +80,7 @@ def test_join_request_approval_creates_booking_and_updates_seats(
     assert body["status"] == "pending"
     assert body["seats_requested"] == 2
     assert body["passenger"]["username"] == "passenger.one"
-    assert body["driver"] if "driver" in body else True
+    assert body.get("driver", True)
 
     login(client, csrf_headers, "driver@example.com")
     incoming = client.get("/api/v1/rides/join-requests/incoming")
@@ -118,11 +117,7 @@ def test_join_request_approval_creates_booking_and_updates_seats(
 def select_count_bookings(ride_id: str):
     from sqlalchemy import func, select
 
-    return (
-        select(func.count())
-        .select_from(Booking)
-        .where(Booking.ride_id == uuid.UUID(ride_id))
-    )
+    return select(func.count()).select_from(Booking).where(Booking.ride_id == uuid.UUID(ride_id))
 
 
 def test_duplicate_and_own_ride_requests_rejected(
@@ -140,7 +135,7 @@ def test_duplicate_and_own_ride_requests_rejected(
     assert own.status_code == 403
 
 
-def test_women_only_authorization_is_server_side(
+def test_any_gender_can_request_and_approve_women_only_ride(
     client: TestClient,
     csrf_headers: dict[str, str],
     db_session: Session,
@@ -151,32 +146,26 @@ def test_women_only_authorization_is_server_side(
         email="driver@example.com",
         username="driver.one",
         full_name="Driver One",
-        gender="woman",
+        gender="man",
     )
     women_ride = create_ride(client, csrf_headers, women_only=True)
     register_and_login(
         client,
         csrf_headers,
-        email="ineligible@example.com",
-        username="ineligible.one",
-        full_name="Ineligible One",
-        gender="man",
+        email="passenger@example.com",
+        username="passenger.one",
+        full_name="Passenger One",
+        gender="non_binary",
     )
-    forbidden = request_join(client, csrf_headers, women_ride["id"])
-    assert forbidden.status_code == 403
-    assert "eligibility" in forbidden.json()["detail"].lower()
+    created = request_join(client, csrf_headers, women_ride["id"])
+    assert created.status_code == 201, created.text
 
-    set_gender(client, csrf_headers, "woman")
-    allowed = request_join(client, csrf_headers, women_ride["id"])
-    assert allowed.status_code == 201
-
-    set_gender(client, csrf_headers, "man")
     login(client, csrf_headers, "driver@example.com")
-    blocked = approve(client, csrf_headers, allowed.json()["id"])
-    assert blocked.status_code == 403
-    stored = db_session.get(RideRequest, uuid.UUID(allowed.json()["id"]))
+    approved = approve(client, csrf_headers, created.json()["id"])
+    assert approved.status_code == 200, approved.text
+    stored = db_session.get(RideRequest, uuid.UUID(created.json()["id"]))
     assert stored is not None
-    assert stored.status == RideRequestStatus.PENDING
+    assert stored.status == RideRequestStatus.APPROVED
 
 
 def test_reject_and_passenger_cancellation(
@@ -216,9 +205,7 @@ def test_reject_and_passenger_cancellation(
     stored_ride = db_session.get(Ride, uuid.UUID(ride["id"]))
     assert stored_ride is not None
     assert stored_ride.available_seats == 3
-    booking = db_session.scalar(
-        select(Booking).where(Booking.ride_id == uuid.UUID(ride["id"]))
-    )
+    booking = db_session.scalar(select(Booking).where(Booking.ride_id == uuid.UUID(ride["id"])))
     assert booking is not None
     assert booking.status == BookingStatus.CANCELLED
 
@@ -239,9 +226,7 @@ def test_insufficient_seats_and_ride_state_restrictions(
     assert invalid.status_code == 422
 
     login(client, csrf_headers, "driver@example.com")
-    cancelled = client.post(
-        f"/api/v1/rides/{ride['id']}/cancel", headers=csrf_headers
-    )
+    cancelled = client.post(f"/api/v1/rides/{ride['id']}/cancel", headers=csrf_headers)
     assert cancelled.status_code == 200
     login(client, csrf_headers, "passenger@example.com")
     late = request_join(client, csrf_headers, ride["id"])
@@ -307,22 +292,15 @@ def test_notifications_and_authentication(
     assert note["type"] == "join_request_received"
     assert note["is_read"] is False
 
-    other_user = client.post(
-        f"/api/v1/notifications/{note['id']}/read", headers=csrf_headers
-    )
+    other_user = client.post(f"/api/v1/notifications/{note['id']}/read", headers=csrf_headers)
     assert other_user.status_code == 200
 
     login(client, csrf_headers, "passenger@example.com")
-    forbidden_read = client.post(
-        f"/api/v1/notifications/{note['id']}/read", headers=csrf_headers
-    )
+    forbidden_read = client.post(f"/api/v1/notifications/{note['id']}/read", headers=csrf_headers)
     assert forbidden_read.status_code == 404
 
     unauthenticated = TestClient(client.app)
-    assert (
-        unauthenticated.get("/api/v1/rides/join-requests/incoming").status_code
-        == 401
-    )
+    assert unauthenticated.get("/api/v1/rides/join-requests/incoming").status_code == 401
 
 
 def test_mark_all_notifications_read_only_affects_caller(
@@ -334,9 +312,7 @@ def test_mark_all_notifications_read_only_affects_caller(
     assert created.status_code == 201
 
     login(client, csrf_headers, "driver@example.com")
-    marked = client.post(
-        "/api/v1/notifications/read-all", headers=csrf_headers
-    )
+    marked = client.post("/api/v1/notifications/read-all", headers=csrf_headers)
     assert marked.status_code == 200, marked.text
     assert len(marked.json()) == 1
     assert all(item["is_read"] for item in marked.json())
@@ -561,9 +537,7 @@ def test_decide_request_rechecks_current_request_state(
     stale.status = RideRequestStatus.CANCELLED
     db_session.commit()
 
-    driver = db_session.scalar(
-        select(User).where(User.email == "driver@example.com")
-    )
+    driver = db_session.scalar(select(User).where(User.email == "driver@example.com"))
     assert driver is not None
     with pytest.raises(InvalidRequestStateError):
         decide_request(db_session, driver, request_id, True)
@@ -584,19 +558,15 @@ def test_cancel_request_rechecks_current_ride_state(
 
     stored_ride = db_session.get(Ride, uuid.UUID(ride["id"]))
     assert stored_ride is not None
-    stored_ride.started_at = datetime.now(timezone.utc)
+    stored_ride.started_at = datetime.now(UTC)
     db_session.commit()
 
-    passenger = db_session.scalar(
-        select(User).where(User.email == "passenger@example.com")
-    )
+    passenger = db_session.scalar(select(User).where(User.email == "passenger@example.com"))
     assert passenger is not None
     with pytest.raises(InvalidRideStateError):
         cancel_request(db_session, passenger, uuid.UUID(created.json()["id"]))
 
-    booking = db_session.scalar(
-        select(Booking).where(Booking.ride_id == uuid.UUID(ride["id"]))
-    )
+    booking = db_session.scalar(select(Booking).where(Booking.ride_id == uuid.UUID(ride["id"])))
     assert booking is not None
     assert booking.status == BookingStatus.CONFIRMED
     stored_ride = db_session.get(Ride, uuid.UUID(ride["id"]))
@@ -604,7 +574,7 @@ def test_cancel_request_rechecks_current_ride_state(
     assert stored_ride.available_seats == 2
 
 
-def test_gender_change_is_blocked_while_women_only_booking_is_active(
+def test_gender_change_is_allowed_while_women_only_booking_is_active(
     client: TestClient,
     csrf_headers: dict[str, str],
     db_session: Session,
@@ -632,20 +602,15 @@ def test_gender_change_is_blocked_while_women_only_booking_is_active(
     assert approve(client, csrf_headers, created.json()["id"]).status_code == 200
 
     login(client, csrf_headers, "passenger@example.com")
-    response = client.put(
-        "/api/v1/users/me", json={"gender": "man"}, headers=csrf_headers
-    )
-    assert response.status_code == 409
-    assert "women-only" in response.json()["detail"].lower()
+    response = client.put("/api/v1/users/me", json={"gender": "man"}, headers=csrf_headers)
+    assert response.status_code == 200, response.text
 
-    passenger = db_session.scalar(
-        select(User).where(User.email == "passenger@example.com")
-    )
+    passenger = db_session.scalar(select(User).where(User.email == "passenger@example.com"))
     assert passenger is not None
-    assert passenger.gender == "woman"
+    assert passenger.gender == "man"
 
 
-def test_gender_change_is_blocked_for_active_women_only_driver_ride(
+def test_gender_change_is_allowed_for_active_women_only_driver_ride(
     client: TestClient,
     csrf_headers: dict[str, str],
     db_session: Session,
@@ -660,25 +625,19 @@ def test_gender_change_is_blocked_for_active_women_only_driver_ride(
     )
     create_ride(client, csrf_headers, women_only=True)
 
-    response = client.put(
-        "/api/v1/users/me", json={"gender": "man"}, headers=csrf_headers
-    )
-    assert response.status_code == 409
-    driver = db_session.scalar(
-        select(User).where(User.email == "driver@example.com")
-    )
+    response = client.put("/api/v1/users/me", json={"gender": "man"}, headers=csrf_headers)
+    assert response.status_code == 200, response.text
+    driver = db_session.scalar(select(User).where(User.email == "driver@example.com"))
     assert driver is not None
-    assert driver.gender == "woman"
+    assert driver.gender == "man"
 
 
-def test_women_only_update_rejects_ineligible_confirmed_passenger(
+def test_women_only_update_allows_confirmed_passenger_of_any_gender(
     client: TestClient,
     csrf_headers: dict[str, str],
     db_session: Session,
 ) -> None:
-    ride = driver_and_passenger(
-        client, csrf_headers, driver_gender="woman", passenger_gender="man"
-    )
+    ride = driver_and_passenger(client, csrf_headers)
     created = request_join(client, csrf_headers, ride["id"])
     assert created.status_code == 201
     login(client, csrf_headers, "driver@example.com")
@@ -687,6 +646,9 @@ def test_women_only_update_rejects_ineligible_confirmed_passenger(
     stored = db_session.get(Ride, uuid.UUID(ride["id"]))
     assert stored is not None
     stored.women_only = True
+    passenger = db_session.scalar(select(User).where(User.email == "passenger@example.com"))
+    assert passenger is not None
+    passenger.gender = "man"
     db_session.commit()
 
     response = client.patch(
@@ -694,8 +656,7 @@ def test_women_only_update_rejects_ineligible_confirmed_passenger(
         json={"women_only": True},
         headers=csrf_headers,
     )
-    assert response.status_code == 409
-    assert "eligibility" in response.json()["detail"].lower()
+    assert response.status_code == 200, response.text
     stored = db_session.get(Ride, uuid.UUID(ride["id"]))
     assert stored is not None
     assert stored.women_only is True
@@ -729,9 +690,7 @@ def test_driver_cannot_decide_on_legacy_self_request(
         gender="woman",
     )
     ride = create_ride(client, csrf_headers, available_seats=3)
-    driver = db_session.scalar(
-        select(User).where(User.email == "driver@example.com")
-    )
+    driver = db_session.scalar(select(User).where(User.email == "driver@example.com"))
     assert driver is not None
     ride_row = db_session.get(Ride, uuid.UUID(ride["id"]))
     assert ride_row is not None
@@ -764,7 +723,7 @@ def test_past_rides_reject_new_requests(
     ride = driver_and_passenger(client, csrf_headers)
     stored = db_session.get(Ride, uuid.UUID(ride["id"]))
     assert stored is not None
-    stored.departure_time = datetime.now(timezone.utc) - timedelta(minutes=1)
+    stored.departure_time = datetime.now(UTC) - timedelta(minutes=1)
     db_session.commit()
 
     response = request_join(client, csrf_headers, ride["id"])
@@ -835,9 +794,7 @@ def test_ride_cancel_notifies_only_pending_and_approved_passengers(
         headers=csrf_headers,
     )
     assert rejected_response.status_code == 200
-    cancelled = client.post(
-        f"/api/v1/rides/{ride['id']}/cancel", headers=csrf_headers
-    )
+    cancelled = client.post(f"/api/v1/rides/{ride['id']}/cancel", headers=csrf_headers)
     assert cancelled.status_code == 200
 
     driver_notes = client.get("/api/v1/notifications").json()

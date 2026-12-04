@@ -31,9 +31,7 @@ def test_publish_requires_csrf_and_ignores_supplied_driver_id(
     unauthenticated = client.post("/api/v1/rides", json=payload)
     assert unauthenticated.status_code == 403
 
-    created = client.post(
-        "/api/v1/rides", json=payload, headers=csrf_headers
-    )
+    created = client.post("/api/v1/rides", json=payload, headers=csrf_headers)
     assert created.status_code == 201
     assert created.json()["driver"]["id"] == registered_user["id"]
 
@@ -89,21 +87,15 @@ def test_publish_then_search_end_to_end(
         departure_time=BASE_TIME + timedelta(minutes=20),
         flexibility=30,
     )
-    assert str(ride_id) in {
-        item["ride_id"] for item in wider_window["matches"]
-    }
+    assert str(ride_id) in {item["ride_id"] for item in wider_window["matches"]}
 
     too_many_seats = find_matches(client, seats=4)
     assert too_many_seats["matches"] == []
 
     own_ride = create_ride(client, csrf_headers)
     after_own_ride = find_matches(client)
-    assert str(ride_id) in {
-        item["ride_id"] for item in after_own_ride["matches"]
-    }
-    assert own_ride["id"] not in {
-        item["ride_id"] for item in after_own_ride["matches"]
-    }
+    assert str(ride_id) in {item["ride_id"] for item in after_own_ride["matches"]}
+    assert own_ride["id"] not in {item["ride_id"] for item in after_own_ride["matches"]}
 
     original = client.get(f"/api/v1/rides/{ride_id}")
     assert original.status_code == 200
@@ -111,7 +103,7 @@ def test_publish_then_search_end_to_end(
     assert original.json()["available_seats"] == 3
 
 
-def test_ineligible_passenger_and_non_scheduled_rides_are_excluded(
+def test_any_passenger_can_match_women_only_rides_and_non_scheduled_rides_are_excluded(
     client: TestClient,
     csrf_headers: dict[str, str],
     db_session: Session,
@@ -135,19 +127,27 @@ def test_ineligible_passenger_and_non_scheduled_rides_are_excluded(
     register_and_login(
         client,
         csrf_headers,
-        email="ineligible@example.com",
-        username="ineligible.one",
-        full_name="Ineligible One",
+        email="passenger@example.com",
+        username="passenger.one",
+        full_name="Passenger One",
         gender="man",
     )
-    forbidden = client.post(
+    women_only_response = client.post(
         "/api/v1/rides/matches",
         json={**match_payload(), "women_only": True},
     )
-    assert forbidden.status_code == 403
+    assert women_only_response.status_code == 200, women_only_response.text
+    assert [item["ride_id"] for item in women_only_response.json()["matches"]] == [women_ride["id"]]
 
-    body = find_matches(client)
-    visible = {item["ride_id"] for item in body["matches"]}
-    assert open_ride["id"] in visible
-    assert women_ride["id"] not in visible
-    assert completed_ride["id"] not in visible
+    all_response = client.post(
+        "/api/v1/rides/matches",
+        json=match_payload(),
+    )
+    assert all_response.status_code == 200, all_response.text
+    matched_ids = {item["ride_id"] for item in all_response.json()["matches"]}
+    assert matched_ids == {open_ride["id"], women_ride["id"]}
+    assert completed_ride["id"] not in matched_ids
+
+    listing = client.get("/api/v1/rides/all")
+    assert listing.status_code == 200
+    assert women_ride["id"] in {item["id"] for item in listing.json()["items"]}
