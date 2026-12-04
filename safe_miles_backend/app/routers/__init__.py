@@ -1,3 +1,35 @@
-from app.routers import auth, health, rides, users
+from app.routers import (
+    admin,
+    auth,
+    bookings,
+    emergency_access,
+    emergency_alerts,
+    emergency_webhooks,
+    health,
+    notifications,
+    ratings,
+    rides,
+    safety_reports,
+    trip_locations,
+    trips,
+    trusted_contacts,
+    users,
+)
 
-__all__ = ["auth", "health", "rides", "users"]
+__all__ = [
+    "admin",
+    "auth",
+    "bookings",
+    "emergency_access",
+    "emergency_alerts",
+    "emergency_webhooks",
+    "health",
+    "notifications",
+    "ratings",
+    "rides",
+    "safety_reports",
+    "trip_locations",
+    "trips",
+    "trusted_contacts",
+    "users",
+]

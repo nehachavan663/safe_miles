@@ -37,6 +37,8 @@ const safetyMocks = vi.hoisted(() => ({
   fetchAdminSafetyReports: vi.fn(),
   reviewSafetyReport: vi.fn(),
   fetchAdminEmergencyAlerts: vi.fn(),
+  fetchAdminEmergencyMonitoring: vi.fn(),
+  retryAdminEmergencyDeliveries: vi.fn(),
   resolveAdminEmergencyAlert: vi.fn(),
 }))
 
@@ -193,6 +195,11 @@ describe('safety, ratings and moderation pages', () => {
       status: 'under_review',
     })
     safetyMocks.fetchAdminEmergencyAlerts.mockResolvedValue([alert])
+    safetyMocks.fetchAdminEmergencyMonitoring.mockResolvedValue([])
+    safetyMocks.retryAdminEmergencyDeliveries.mockResolvedValue({
+      requeued: 0,
+      skipped: 0,
+    })
     safetyMocks.resolveAdminEmergencyAlert.mockResolvedValue({
       ...alert,
       status: 'resolved',

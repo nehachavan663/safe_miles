@@ -10,26 +10,26 @@ from app.models.rating_review import RatingReview
 from app.models.ride import Ride
 from app.models.ride_request import RideRequest
 from app.models.safety_report import SafetyReport
-from app.models.trusted_contact import TrustedContact
 from app.models.trip_location import TripLocation
+from app.models.trusted_contact import TrustedContact
 from app.models.user import User
 from app.models.verification import VerificationSubmission
 
 __all__ = [
-    "Base",
     "AdminAuditLog",
+    "Base",
     "Booking",
+    "EmergencyAccessToken",
     "EmergencyAlert",
     "EmergencyAlertDelivery",
-    "EmergencyAccessToken",
     "EmergencyWebhookEvent",
     "Notification",
     "RatingReview",
     "Ride",
     "RideRequest",
     "SafetyReport",
-    "TrustedContact",
     "TripLocation",
+    "TrustedContact",
     "User",
     "VerificationSubmission",
 ]

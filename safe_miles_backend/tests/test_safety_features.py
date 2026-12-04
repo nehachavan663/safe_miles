@@ -12,9 +12,7 @@ from tests.test_trips import setup_trip
 PASSWORD = "StrongPass1!"
 
 
-def register_outside_user(
-    client: TestClient, csrf_headers: dict[str, str]
-) -> None:
+def register_outside_user(client: TestClient, csrf_headers: dict[str, str]) -> None:
     register_and_login(
         client,
         csrf_headers,
@@ -78,17 +76,13 @@ def test_trusted_contacts_are_owner_scoped(
     register_outside_user(client, csrf_headers)
     assert client.get(f"/api/v1/trusted-contacts/{first_id}").status_code == 404
     assert (
-        client.delete(
-            f"/api/v1/trusted-contacts/{first_id}", headers=csrf_headers
-        ).status_code
+        client.delete(f"/api/v1/trusted-contacts/{first_id}", headers=csrf_headers).status_code
         == 404
     )
 
     login(client, csrf_headers, "owner@example.com")
     assert (
-        client.delete(
-            f"/api/v1/trusted-contacts/{first_id}", headers=csrf_headers
-        ).status_code
+        client.delete(f"/api/v1/trusted-contacts/{first_id}", headers=csrf_headers).status_code
         == 204
     )
     assert len(client.get("/api/v1/trusted-contacts").json()) == 1
@@ -119,9 +113,7 @@ def test_trip_locations_require_active_trip_and_participation(
     assert "in progress" in early.json()["detail"].lower()
 
     login(client, csrf_headers, "driver@example.com")
-    started = client.post(
-        f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers
-    )
+    started = client.post(f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers)
     assert started.status_code == 200
     shared = client.post(
         f"/api/v1/trips/{ride['id']}/locations",
@@ -142,12 +134,7 @@ def test_emergency_alert_is_stored_without_external_delivery_claims(
 ) -> None:
     ride = setup_trip(client, csrf_headers)
     login(client, csrf_headers, "driver@example.com")
-    assert (
-        client.post(
-            f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers
-        ).status_code
-        == 200
-    )
+    assert client.post(f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers).status_code == 200
 
     login(client, csrf_headers, "passenger@example.com")
     created = client.post(
@@ -379,12 +366,7 @@ def test_live_gps_location_validation_and_lifecycle(
 
     # 1. Coordinate validation (422)
     login(client, csrf_headers, "driver@example.com")
-    assert (
-        client.post(
-            f"/api/v1/trips/{ride_id}/start", headers=csrf_headers
-        ).status_code
-        == 200
-    )
+    assert client.post(f"/api/v1/trips/{ride_id}/start", headers=csrf_headers).status_code == 200
 
     # Invalid latitude
     bad_lat = client.post(
@@ -443,19 +425,11 @@ def test_live_gps_location_validation_and_lifecycle(
 
     # 4. Outsider cannot access latest locations (404)
     register_outside_user(client, csrf_headers)
-    assert (
-        client.get(f"/api/v1/trips/{ride_id}/locations/latest").status_code
-        == 404
-    )
+    assert client.get(f"/api/v1/trips/{ride_id}/locations/latest").status_code == 404
 
     # 5. After trip completion, location updates are rejected (409)
     login(client, csrf_headers, "driver@example.com")
-    assert (
-        client.post(
-            f"/api/v1/trips/{ride_id}/complete", headers=csrf_headers
-        ).status_code
-        == 200
-    )
+    assert client.post(f"/api/v1/trips/{ride_id}/complete", headers=csrf_headers).status_code == 200
 
     post_complete = client.post(
         f"/api/v1/trips/{ride_id}/locations",

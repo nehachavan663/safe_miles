@@ -25,7 +25,7 @@ interface LoginLocationState {
 const assurances = [
   'Secure, HttpOnly session cookies',
   'Private profile and account details',
-  'Women-only ride discovery from your dashboard',
+  'Smart ride discovery from your dashboard',
 ]
 
 export default function Login() {

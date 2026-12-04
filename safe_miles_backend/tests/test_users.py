@@ -67,11 +67,7 @@ def test_successful_profile_update(
     assert body["username"] == "aarohi.verma"
     assert body["email"] == "aarohi@example.com"
 
-    stored = (
-        db_session.query(User)
-        .filter(User.email == "aarohi@example.com")
-        .one()
-    )
+    stored = db_session.query(User).filter(User.email == "aarohi@example.com").one()
     assert stored.full_name == "Aarohi S. Verma"
     assert stored.username == "aarohi.verma"
 

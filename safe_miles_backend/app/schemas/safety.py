@@ -5,7 +5,12 @@ from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from app.models.enums import DeliveryChannel, DeliveryStatus, EmergencyAlertStatus, SafetyReportStatus
+from app.models.enums import (
+    DeliveryChannel,
+    DeliveryStatus,
+    EmergencyAlertStatus,
+    SafetyReportStatus,
+)
 from app.schemas.user import normalize_full_name, normalize_phone
 
 
@@ -142,9 +147,7 @@ class EmergencyAlertCreate(BaseModel):
 
     ride_id: uuid.UUID | None = None
     latitude: Decimal | None = Field(default=None, ge=-90, le=90, decimal_places=6)
-    longitude: Decimal | None = Field(
-        default=None, ge=-180, le=180, decimal_places=6
-    )
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180, decimal_places=6)
     accuracy: Decimal | None = Field(default=None, ge=0, le=100000, decimal_places=2)
     message: str | None = Field(default=None, max_length=400)
 

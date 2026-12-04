@@ -9,7 +9,6 @@ from app.schemas.user import UserRead, UserUpdate
 from app.services.auth_service import (
     AuthServiceError,
     PhoneAlreadyExistsError,
-    ProfileEligibilityConflictError,
     UsernameAlreadyExistsError,
     update_user_profile,
 )
@@ -49,10 +48,6 @@ def update_my_profile(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This phone number is already in use.",
-        ) from exc
-    except ProfileEligibilityConflictError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
     except AuthServiceError as exc:
         raise HTTPException(

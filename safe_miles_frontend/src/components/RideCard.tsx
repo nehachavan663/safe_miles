@@ -3,11 +3,13 @@ import type { ReactNode } from 'react'
 import {
   ArrowRightIcon,
   CalendarIcon,
+  CheckIcon,
   MapPinIcon,
   ShieldIcon,
   SparklesIcon,
+  StarIcon,
 } from './Icons'
-import type { Ride, RideMatch } from '../types'
+import type { Ride, RideDriver, RideMatch } from '../types'
 import { formatCurrency, formatDateTime } from '../utils/format'
 import { formatVehicleDetails } from '../utils/vehicles'
 
@@ -16,6 +18,25 @@ function rideStatusClass(status: string): string {
   if (status === 'cancelled') return 'badge badge-error'
   if (status === 'completed') return 'badge badge-neutral'
   return 'badge badge-primary'
+}
+
+function driverRatingLabel(driver: RideDriver): string {
+  if (
+    driver.average_rating != null &&
+    driver.rating_count != null &&
+    driver.rating_count > 0
+  ) {
+    const reviews =
+      driver.rating_count === 1
+        ? '1 review'
+        : `${driver.rating_count} reviews`
+    return `${driver.average_rating.toFixed(1)} · ${reviews}`
+  }
+  return 'Not rated yet'
+}
+
+function completedTripLabel(count: number): string {
+  return `${count} completed ${count === 1 ? 'trip' : 'trips'}`
 }
 
 export function RideCard({
@@ -80,16 +101,34 @@ export function RideCard({
       </div>
 
       <p className="ride-driver">
-        Offered by <strong>{ride.driver.full_name}</strong>
+        Offered by <strong>{ride.driver.full_name}</strong> (@
+        {ride.driver.username})
         {ride.driver.is_verified ? (
           <span className="badge badge-live">Verified</span>
         ) : null}
       </p>
 
+      {ride.driver.rating_count != null ||
+      ride.driver.completed_trips != null ? (
+        <div className="ride-trust">
+          <span>
+            <StarIcon width={13} height={13} />
+            {driverRatingLabel(ride.driver)}
+          </span>
+          {ride.driver.completed_trips != null ? (
+            <span>
+              <CheckIcon width={13} height={13} />
+              {completedTripLabel(ride.driver.completed_trips)}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
       {match ? (
         <div className="ride-match-summary">
           <p className="ride-match-score">
             <SparklesIcon width={14} height={14} />
+            {match.match_rank ? `#${match.match_rank} · ` : ''}
             {Math.round(match.compatibility_score)}% compatibility
           </p>
           <ul>

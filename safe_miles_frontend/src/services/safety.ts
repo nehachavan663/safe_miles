@@ -1,5 +1,8 @@
 import { api } from './api'
 import type {
+  AdminEmergencyAlertRead,
+  AdminRetryResult,
+  EmergencyAccessInfo,
   EmergencyAlert,
   EmergencyAlertDetail,
   EmergencyAlertPayload,
@@ -160,8 +163,35 @@ export async function reviewSafetyReport(
   return response.data
 }
 
+export async function fetchEmergencyAccess(
+  token: string,
+): Promise<EmergencyAccessInfo> {
+  const response = await api.get<EmergencyAccessInfo>(
+    `/emergency-access/${encodeURIComponent(token)}`,
+  )
+  return response.data
+}
+
 export async function fetchAdminEmergencyAlerts(): Promise<EmergencyAlert[]> {
   const response = await api.get<EmergencyAlert[]>('/admin/emergency-alerts')
+  return response.data
+}
+
+export async function fetchAdminEmergencyMonitoring(): Promise<
+  AdminEmergencyAlertRead[]
+> {
+  const response = await api.get<AdminEmergencyAlertRead[]>(
+    '/admin/emergency-alerts/monitoring',
+  )
+  return response.data
+}
+
+export async function retryAdminEmergencyDeliveries(
+  alertId: string,
+): Promise<AdminRetryResult> {
+  const response = await api.post<AdminRetryResult>(
+    `/admin/emergency-alerts/${alertId}/retry`,
+  )
   return response.data
 }
 

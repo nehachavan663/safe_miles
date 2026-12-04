@@ -38,9 +38,7 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 
 def _alert_not_found() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail="Emergency alert not found."
-    )
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency alert not found.")
 
 
 @router.post(
@@ -83,9 +81,7 @@ def create_emergency_alert(
             status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found."
         ) from exc
     except EmergencyAlertStateError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except (EmergencyAlertDuplicateError, EmergencyAlertConflictError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -168,7 +164,5 @@ def resolve_emergency_alert(
     except (EmergencyAlertNotFoundError, EmergencyAlertForbiddenError) as exc:
         raise _alert_not_found() from exc
     except EmergencyAlertStateError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return EmergencyAlertRead.model_validate(alert)

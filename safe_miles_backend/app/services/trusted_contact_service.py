@@ -17,9 +17,8 @@ def _contact_query(user: User):
 
 
 def list_contacts(db: Session, user: User) -> list[TrustedContact]:
-    query = (
-        _contact_query(user)
-        .order_by(TrustedContact.is_primary.desc(), TrustedContact.created_at.desc())
+    query = _contact_query(user).order_by(
+        TrustedContact.is_primary.desc(), TrustedContact.created_at.desc()
     )
     return list(db.scalars(query).all())
 
@@ -39,9 +38,7 @@ def _clear_primary(db: Session, user: User, exclude_id: uuid.UUID | None = None)
         contact.is_primary = False
 
 
-def create_contact(
-    db: Session, user: User, payload: TrustedContactCreate
-) -> TrustedContact:
+def create_contact(db: Session, user: User, payload: TrustedContactCreate) -> TrustedContact:
     values = payload.model_dump()
     values["relationship_type"] = values.pop("relationship")
     if values.get("is_primary"):

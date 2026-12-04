@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,9 +21,7 @@ class ModerationStateError(Exception):
     pass
 
 
-def create_report(
-    db: Session, user: User, payload: SafetyReportCreate
-) -> SafetyReport:
+def create_report(db: Session, user: User, payload: SafetyReportCreate) -> SafetyReport:
     if payload.reported_user_id == user.id:
         raise ModerationStateError("You cannot report yourself.")
     if payload.reported_user_id is not None:
@@ -63,9 +61,7 @@ def list_reports(db: Session) -> list[SafetyReport]:
     return list(db.scalars(query).all())
 
 
-def review_report(
-    db: Session, report_id: uuid.UUID, payload: SafetyReportReview
-) -> SafetyReport:
+def review_report(db: Session, report_id: uuid.UUID, payload: SafetyReportReview) -> SafetyReport:
     report = db.get(SafetyReport, report_id)
     if report is None:
         raise ModerationNotFoundError
@@ -104,7 +100,7 @@ def resolve_admin_alert(
     if alert.status != EmergencyAlertStatus.ACTIVE:
         raise ModerationStateError("This alert has already been resolved.")
     alert.status = status
-    alert.resolved_at = datetime.now(timezone.utc)
+    alert.resolved_at = datetime.now(UTC)
     db.commit()
     db.refresh(alert)
     return alert

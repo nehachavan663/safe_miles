@@ -32,7 +32,6 @@ import type {
 } from '../types'
 import { isValidCoordinate } from '../utils/geo'
 import { toRideLocationName } from '../utils/location'
-import { isWomenOnlyEligible } from '../utils/womenOnly'
 
 interface SearchFormValues {
   pickup: SelectedLocation | null
@@ -99,7 +98,6 @@ const initialValues: SearchFormValues = {
 
 export default function FindRide() {
   const { user } = useAuth()
-  const womenOnlyEligible = isWomenOnlyEligible(user)
   const [values, setValues] = useState<SearchFormValues>(initialValues)
   const [errors, setErrors] = useState<SearchFormErrors>({})
   const [availableRides, setAvailableRides] = useState<Ride[]>([])
@@ -322,7 +320,7 @@ export default function FindRide() {
         desired_departure_time: new Date(values.departureTime).toISOString(),
         time_flexibility_minutes: flexibility,
         seats_required: seats,
-        women_only: womenOnlyEligible && values.womenOnly,
+        women_only: values.womenOnly,
       },
     }
   }
@@ -474,6 +472,22 @@ export default function FindRide() {
     matches.length > 0 ||
     visibleNearbyRides.length > 0 ||
     otherAvailableRides.length > 0
+  const hasNearbyAlternatives =
+    hasSearched && matches.length === 0 && visibleNearbyRides.length > 0
+  const hasMissingRoute = !values.pickup || !values.destination
+
+  let emptyStateTitle = 'No rides available yet'
+  let emptyStateDescription =
+    'Try clearing your filters, widening your search, or offering your own ride.'
+  if (hasSearched) {
+    emptyStateTitle = 'No rides match this search'
+    emptyStateDescription =
+      'No rides match this route and time. Try widening your time flexibility, changing your locations, or offering your own ride.'
+  } else if (hasMissingRoute) {
+    emptyStateTitle = 'Add your route to see ranked matches'
+    emptyStateDescription =
+      'Choose a pickup and destination, then search to rank compatible rides. Unranked rides are shown below when available.'
+  }
 
   function nearbyRideNote(ride: Ride): string {
     if (ride.pickup_distance_km == null && ride.destination_distance_km == null) {
@@ -650,21 +664,18 @@ export default function FindRide() {
               <input
                 type="checkbox"
                 className="checkbox-input"
-                checked={womenOnlyEligible && values.womenOnly}
+                checked={values.womenOnly}
                 onChange={(event) =>
                   setField('womenOnly', event.target.checked)
                 }
-                disabled={isLoading || !womenOnlyEligible}
+                disabled={isLoading}
               />
-              <span>Women-only rides only</span>
+              <span>Women-only preference rides only</span>
             </label>
-            {!womenOnlyEligible ? (
-              <p className="field-hint u-mt-2">
-                Add “woman” to the gender field in{' '}
-                <Link to="/profile">your profile</Link> to enable women-only
-                rides. Open rides are searched instead.
-              </p>
-            ) : null}
+            <p className="field-hint u-mt-2">
+              This filters rides marked with a women-only preference. It does
+              not verify any participant's gender.
+            </p>
           </div>
 
           <div className="u-flex u-gap-2">
@@ -699,7 +710,7 @@ export default function FindRide() {
 
       {error ? (
         <div className="u-mt-5">
-          <Alert variant="error" title="Could not load rides">
+          <Alert variant="error" title="Could not load ride results">
             {error}
           </Alert>
           <button
@@ -717,6 +728,15 @@ export default function FindRide() {
         <div className="u-mt-5">
           <Alert variant="info" title="Search note">
             {searchNote}
+          </Alert>
+        </div>
+      ) : null}
+
+      {hasNearbyAlternatives ? (
+        <div className="u-mt-5">
+          <Alert variant="info" title="No strong matches">
+            Nearby alternatives are available below. No ride met all of the
+            strongest route and timing criteria for this search.
           </Alert>
         </div>
       ) : null}
@@ -831,10 +851,9 @@ export default function FindRide() {
                   <span className="empty-state-icon">
                     <RouteIcon width={24} height={24} />
                   </span>
-                  <h2 className="empty-state-title">No rides available yet</h2>
+                  <h2 className="empty-state-title">{emptyStateTitle}</h2>
                   <p className="empty-state-description">
-                    Try clearing your filters, widening your search, or offering
-                    your own ride.
+                    {emptyStateDescription}
                   </p>
                   <Link to="/rides/offer" className="btn btn-primary">
                     Offer a ride

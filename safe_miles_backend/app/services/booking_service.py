@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -13,10 +13,6 @@ from app.models.ride_request import RideRequest
 from app.models.user import User
 from app.schemas.booking import JoinRequestCreate
 from app.services.notification_service import notify as _notify
-from app.services.matching_service import (
-    WomenOnlyEligibilityError,
-    is_women_only_eligible,
-)
 from app.services.seat_service import committed_seat_total
 
 
@@ -65,12 +61,9 @@ def _ride_query():
 
 
 def _request_query():
-    return (
-        select(RideRequest)
-        .options(
-            joinedload(RideRequest.ride).joinedload(Ride.driver),
-            joinedload(RideRequest.passenger),
-        )
+    return select(RideRequest).options(
+        joinedload(RideRequest.ride).joinedload(Ride.driver),
+        joinedload(RideRequest.passenger),
     )
 
 
@@ -82,9 +75,7 @@ def _get_ride(db: Session, ride_id: uuid.UUID) -> Ride:
 
 
 def _get_locked_ride(db: Session, ride_id: uuid.UUID) -> Ride:
-    ride = db.scalar(
-        select(Ride).where(Ride.id == ride_id).with_for_update(of=Ride)
-    )
+    ride = db.scalar(select(Ride).where(Ride.id == ride_id).with_for_update(of=Ride))
     if ride is None:
         raise RideNotFoundError
     return ride
@@ -99,46 +90,33 @@ def _get_request(db: Session, request_id: uuid.UUID) -> RideRequest:
 
 def _get_locked_request(db: Session, request_id: uuid.UUID) -> RideRequest:
     request = db.scalar(
-        _request_query()
-        .where(RideRequest.id == request_id)
-        .with_for_update(of=RideRequest)
+        _request_query().where(RideRequest.id == request_id).with_for_update(of=RideRequest)
     )
     if request is None:
         raise RequestNotFoundError
     return request
 
 
-def create_join_request(
-    db: Session, passenger: User, payload: JoinRequestCreate
-) -> RideRequest:
+def create_join_request(db: Session, passenger: User, payload: JoinRequestCreate) -> RideRequest:
     ride = _get_locked_ride(db, payload.ride_id)
     if ride.driver_id == passenger.id:
         raise RideForbiddenError("You cannot request to join your own ride.")
-    if (
-        ride.status != RideStatus.SCHEDULED
-        or ride.departure_time <= datetime.now(timezone.utc)
-    ):
+    if ride.status != RideStatus.SCHEDULED or ride.departure_time <= datetime.now(UTC):
         raise InvalidRideStateError("This ride is not open for new requests.")
-    if ride.women_only and not is_women_only_eligible(passenger):
-        raise WomenOnlyEligibilityError
 
     seats = payload.seats_requested
     committed_seats = committed_seat_total(db, ride.id)
     available_seats = max(ride.capacity_seats - committed_seats, 0)
     ride.available_seats = available_seats
     if seats < 1 or seats > 8 or seats > available_seats:
-        raise InvalidSeatRequestError(
-            "Choose a seat count within the ride's available seats."
-        )
+        raise InvalidSeatRequestError("Choose a seat count within the ride's available seats.")
 
     duplicate = db.scalar(
         select(RideRequest.id)
         .where(
             RideRequest.passenger_id == passenger.id,
             RideRequest.ride_id == ride.id,
-            RideRequest.status.in_(
-                [RideRequestStatus.PENDING, RideRequestStatus.APPROVED]
-            ),
+            RideRequest.status.in_([RideRequestStatus.PENDING, RideRequestStatus.APPROVED]),
         )
         .limit(1)
     )
@@ -187,9 +165,7 @@ def create_join_request(
             .where(
                 RideRequest.passenger_id == passenger.id,
                 RideRequest.ride_id == payload.ride_id,
-                RideRequest.status.in_(
-                    [RideRequestStatus.PENDING, RideRequestStatus.APPROVED]
-                ),
+                RideRequest.status.in_([RideRequestStatus.PENDING, RideRequestStatus.APPROVED]),
             )
             .limit(1)
         )
@@ -237,15 +213,9 @@ def list_bookings(db: Session, user: User) -> list[Booking]:
     return list(db.scalars(query).all())
 
 
-def decide_request(
-    db: Session, driver: User, request_id: uuid.UUID, approve: bool
-) -> RideRequest:
+def decide_request(db: Session, driver: User, request_id: uuid.UUID, approve: bool) -> RideRequest:
     request = _get_locked_request(db, request_id)
-    ride = db.scalar(
-        select(Ride)
-        .where(Ride.id == request.ride_id)
-        .with_for_update(of=Ride)
-    )
+    ride = db.scalar(select(Ride).where(Ride.id == request.ride_id).with_for_update(of=Ride))
     if ride is None:
         raise RideNotFoundError
     if ride.driver_id != driver.id:
@@ -260,23 +230,16 @@ def decide_request(
             if (
                 ride.status != RideStatus.SCHEDULED
                 or ride.started_at is not None
-                or ride.departure_time <= datetime.now(timezone.utc)
+                or ride.departure_time <= datetime.now(UTC)
             ):
                 raise InvalidRideStateError(
                     "This ride is no longer scheduled and cannot be approved."
                 )
-            if ride.women_only and (
-                not is_women_only_eligible(request.passenger)
-                or not is_women_only_eligible(driver)
-            ):
-                raise WomenOnlyEligibilityError
 
             committed_seats = committed_seat_total(db, ride.id)
             available_seats = max(ride.capacity_seats - committed_seats, 0)
             if request.seats_requested > available_seats:
-                raise InsufficientSeatsError(
-                    "Not enough seats remain to approve this request."
-                )
+                raise InsufficientSeatsError("Not enough seats remain to approve this request.")
 
             booking = db.scalar(
                 select(Booking)
@@ -287,9 +250,7 @@ def decide_request(
                 .with_for_update(of=Booking)
             )
             if booking is not None and booking.status == BookingStatus.CONFIRMED:
-                raise InvalidRequestStateError(
-                    "This passenger already has a confirmed booking."
-                )
+                raise InvalidRequestStateError("This passenger already has a confirmed booking.")
             if booking is None:
                 booking = Booking(
                     ride_id=ride.id,
@@ -310,8 +271,7 @@ def decide_request(
                 request.passenger_id,
                 "join_request_approved",
                 "Request approved",
-                f"Your request for {ride.origin_name} to "
-                f"{ride.destination_name} was approved.",
+                f"Your request for {ride.origin_name} to {ride.destination_name} was approved.",
                 str(request.id),
             )
         else:
@@ -321,8 +281,7 @@ def decide_request(
                 request.passenger_id,
                 "join_request_rejected",
                 "Request update",
-                f"Your request for {ride.origin_name} to "
-                f"{ride.destination_name} was not approved.",
+                f"Your request for {ride.origin_name} to {ride.destination_name} was not approved.",
                 str(request.id),
             )
         db.commit()
@@ -337,9 +296,7 @@ def decide_request(
     return _get_request(db, request.id)
 
 
-def cancel_request(
-    db: Session, passenger: User, request_id: uuid.UUID
-) -> RideRequest:
+def cancel_request(db: Session, passenger: User, request_id: uuid.UUID) -> RideRequest:
     request = _get_locked_request(db, request_id)
     if request.passenger_id != passenger.id:
         raise RideForbiddenError("You can only cancel your own requests.")
@@ -349,11 +306,7 @@ def cancel_request(
     ):
         raise InvalidRequestStateError("This request can no longer be cancelled.")
 
-    ride = db.scalar(
-        select(Ride)
-        .where(Ride.id == request.ride_id)
-        .with_for_update(of=Ride)
-    )
+    ride = db.scalar(select(Ride).where(Ride.id == request.ride_id).with_for_update(of=Ride))
     if ride is None:
         raise RideNotFoundError
 
@@ -373,9 +326,7 @@ def cancel_request(
                 .with_for_update(of=Booking)
             )
             if booking is None:
-                raise InvalidRequestStateError(
-                    "No confirmed booking is available to cancel."
-                )
+                raise InvalidRequestStateError("No confirmed booking is available to cancel.")
             booking.status = BookingStatus.CANCELLED
             db.flush()
             committed_seats = committed_seat_total(db, ride.id)
@@ -385,8 +336,7 @@ def cancel_request(
                 ride.driver_id,
                 "booking_cancelled",
                 "Booking cancelled",
-                f"{passenger.full_name} cancelled {booking.seats_booked} "
-                "seat(s) on your ride.",
+                f"{passenger.full_name} cancelled {booking.seats_booked} seat(s) on your ride.",
                 str(request.id),
             )
             _notify(
@@ -425,9 +375,7 @@ def list_notifications(db: Session, user: User, limit: int = 50):
     return list(db.scalars(query).all())
 
 
-def mark_notification_read(
-    db: Session, user: User, notification_id: uuid.UUID
-) -> Notification:
+def mark_notification_read(db: Session, user: User, notification_id: uuid.UUID) -> Notification:
     notification = db.get(Notification, notification_id)
     if notification is None or notification.user_id != user.id:
         raise RideForbiddenError("Notification not available.")

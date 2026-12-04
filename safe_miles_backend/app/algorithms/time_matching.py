@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 _TIME_TOLERANCE_MINUTES = 1e-9
 
@@ -18,10 +18,8 @@ class TimeCompatibility:
 def ensure_timezone_aware(value: datetime) -> datetime:
     """Return a UTC-normalized datetime or raise for naive values."""
     if value.tzinfo is None or value.utcoffset() is None:
-        raise InvalidDepartureTimeError(
-            "Departure times must include timezone information."
-        )
-    return value.astimezone(timezone.utc)
+        raise InvalidDepartureTimeError("Departure times must include timezone information.")
+    return value.astimezone(UTC)
 
 
 def departure_difference_minutes(

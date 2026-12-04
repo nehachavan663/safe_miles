@@ -4,10 +4,8 @@ from datetime import datetime, timedelta
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import WOMEN_ONLY_PLATFORM_MESSAGE
 from app.models.enums import RideStatus
 from app.models.ride import Ride
-from tests.test_matching_api import set_gender
 from tests.test_rides import login, register, ride_payload
 
 KENGERI = (12.9955, 77.4595)
@@ -126,14 +124,13 @@ def test_global_discovery_uses_coordinates_when_place_labels_differ(
     assert unrelated.json()["items"] == []
 
 
-def test_global_discovery_is_blocked_for_ineligible_user(
+def test_global_discovery_works_for_any_gender(
     client: TestClient,
     csrf_headers: dict[str, str],
     registered_user: dict[str, object],
     db_session: Session,
 ) -> None:
     login(client, csrf_headers, "aarohi@example.com")
-    set_gender(client, csrf_headers, "woman")
 
     available = _create_ride(client, csrf_headers, women_only=False)
     full = _create_ride(client, csrf_headers, women_only=False, available_seats=1)
@@ -141,9 +138,10 @@ def test_global_discovery_is_blocked_for_ineligible_user(
     cancelled = _create_ride(client, csrf_headers, women_only=False)
     completed = _create_ride(client, csrf_headers, women_only=False)
 
-    assert client.post(
-        f"/api/v1/rides/{cancelled['id']}/cancel", headers=csrf_headers
-    ).status_code == 200
+    assert (
+        client.post(f"/api/v1/rides/{cancelled['id']}/cancel", headers=csrf_headers).status_code
+        == 200
+    )
 
     stored = db_session.get(Ride, uuid.UUID(str(completed["id"])))
     assert stored is not None
@@ -151,7 +149,12 @@ def test_global_discovery_is_blocked_for_ineligible_user(
     db_session.commit()
 
     _register_second_account(client, csrf_headers)
-    set_gender(client, csrf_headers, "man")
+    updated = client.put(
+        "/api/v1/users/me",
+        json={"gender": "man"},
+        headers=csrf_headers,
+    )
+    assert updated.status_code == 200
 
     response = client.get(
         "/api/v1/rides/all",
@@ -160,8 +163,12 @@ def test_global_discovery_is_blocked_for_ineligible_user(
             "min_available_seats": 2,
         },
     )
-    assert response.status_code == 403
-    assert response.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
+    assert response.status_code == 200, response.text
+    discovered = {item["id"] for item in response.json()["items"]}
+    assert discovered == {available["id"], women_only["id"]}
+    assert full["id"] not in discovered
+    assert cancelled["id"] not in discovered
+    assert completed["id"] not in discovered
 
 
 def test_global_discovery_pagination_reports_full_total(
@@ -170,17 +177,13 @@ def test_global_discovery_pagination_reports_full_total(
     registered_user: dict[str, object],
 ) -> None:
     login(client, csrf_headers, "aarohi@example.com")
-    created = [
-        _create_ride(client, csrf_headers, women_only=False) for _ in range(3)
-    ]
+    created = [_create_ride(client, csrf_headers, women_only=False) for _ in range(3)]
 
     _register_second_account(client, csrf_headers)
 
     params = _nearby_params(str(created[0]["departure_time"]))
     first_page = client.get("/api/v1/rides/all", params={**params, "limit": 2})
-    second_page = client.get(
-        "/api/v1/rides/all", params={**params, "limit": 2, "offset": 2}
-    )
+    second_page = client.get("/api/v1/rides/all", params={**params, "limit": 2, "offset": 2})
 
     assert first_page.status_code == 200
     assert second_page.status_code == 200
@@ -189,10 +192,7 @@ def test_global_discovery_pagination_reports_full_total(
     assert len(first_page.json()["items"]) == 2
     assert len(second_page.json()["items"]) == 1
 
-    ids = {
-        item["id"]
-        for item in first_page.json()["items"] + second_page.json()["items"]
-    }
+    ids = {item["id"] for item in first_page.json()["items"] + second_page.json()["items"]}
     assert ids == {ride["id"] for ride in created}
 
 
@@ -208,6 +208,4 @@ def test_current_user_endpoint_still_excludes_own_ride(
     own_bookable = client.get("/api/v1/rides")
 
     assert created["id"] in [item["id"] for item in own_global.json()["items"]]
-    assert created["id"] not in [
-        item["id"] for item in own_bookable.json()["items"]
-    ]
+    assert created["id"] not in [item["id"] for item in own_bookable.json()["items"]]

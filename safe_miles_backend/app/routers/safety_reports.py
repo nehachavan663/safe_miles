@@ -18,9 +18,7 @@ router = APIRouter(prefix="/safety-reports", tags=["safety-reports"])
 DbSession = Annotated[Session, Depends(get_db)]
 
 
-@router.post(
-    "", response_model=SafetyReportRead, status_code=status.HTTP_201_CREATED
-)
+@router.post("", response_model=SafetyReportRead, status_code=status.HTTP_201_CREATED)
 def create_safety_report(
     payload: SafetyReportCreate,
     current_user: MutationUser,
@@ -33,9 +31,7 @@ def create_safety_report(
             status_code=status.HTTP_404_NOT_FOUND, detail="Report target not found."
         ) from exc
     except ModerationStateError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return SafetyReportRead.model_validate(report)
 
 

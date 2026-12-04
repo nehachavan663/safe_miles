@@ -1,12 +1,19 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, UUIDPrimaryKeyMixin
 from app.models.enums import EmergencyAlertStatus, str_enum
+
+if TYPE_CHECKING:
+    from app.models.emergency_delivery import EmergencyAlertDelivery
+    from app.models.emergency_token import EmergencyAccessToken
+    from app.models.ride import Ride
+    from app.models.user import User
 
 
 class EmergencyAlert(UUIDPrimaryKeyMixin, Base):
@@ -39,9 +46,7 @@ class EmergencyAlert(UUIDPrimaryKeyMixin, Base):
         server_default=func.now(),
         index=True,
     )
-    resolved_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="emergency_alerts")
     ride: Mapped["Ride | None"] = relationship(back_populates="emergency_alerts")

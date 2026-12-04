@@ -5,12 +5,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password, verify_password
-from app.models.booking import Booking
-from app.models.enums import BookingStatus, RideStatus
-from app.models.ride import Ride
 from app.models.user import User
 from app.schemas.user import UserRegister, UserUpdate
-from app.services.matching_service import WOMEN_ONLY_ELIGIBLE_GENDERS
 
 
 class AuthServiceError(Exception):
@@ -37,10 +33,6 @@ class InactiveAccountError(AuthServiceError):
     pass
 
 
-class ProfileEligibilityConflictError(AuthServiceError):
-    pass
-
-
 def get_user_by_id(db: Session, user_id: uuid.UUID) -> User | None:
     return db.get(User, user_id)
 
@@ -50,9 +42,7 @@ def get_user_by_email(db: Session, email: str) -> User | None:
 
 
 def get_user_by_username(db: Session, username: str) -> User | None:
-    return db.scalar(
-        select(User).where(User.username == username.strip().lower())
-    )
+    return db.scalar(select(User).where(User.username == username.strip().lower()))
 
 
 def get_user_by_phone(db: Session, phone: str) -> User | None:
@@ -104,44 +94,6 @@ def authenticate_user(db: Session, email: str, password: str) -> User:
     return user
 
 
-def _ensure_gender_change_allowed(
-    db: Session, user: User, new_gender: str | None
-) -> None:
-    if (new_gender or "").strip().lower() in WOMEN_ONLY_ELIGIBLE_GENDERS:
-        return
-
-    active_statuses = (RideStatus.SCHEDULED, RideStatus.IN_PROGRESS)
-    active_driver_ride = db.scalar(
-        select(Ride.id)
-        .where(
-            Ride.driver_id == user.id,
-            Ride.women_only.is_(True),
-            Ride.status.in_(active_statuses),
-        )
-        .limit(1)
-    )
-    if active_driver_ride is not None:
-        raise ProfileEligibilityConflictError(
-            "Cancel or complete your active women-only ride before changing this profile field."
-        )
-
-    active_passenger_booking = db.scalar(
-        select(Booking.id)
-        .join(Ride, Ride.id == Booking.ride_id)
-        .where(
-            Booking.passenger_id == user.id,
-            Booking.status == BookingStatus.CONFIRMED,
-            Ride.women_only.is_(True),
-            Ride.status.in_(active_statuses),
-        )
-        .limit(1)
-    )
-    if active_passenger_booking is not None:
-        raise ProfileEligibilityConflictError(
-            "Cancel or complete your women-only booking before changing this profile field."
-        )
-
-
 def update_user_profile(
     db: Session,
     user: User,
@@ -167,8 +119,7 @@ def update_user_profile(
                 raise PhoneAlreadyExistsError
         user.phone = phone
 
-    if "gender" in provided_fields and payload.gender != user.gender:
-        _ensure_gender_change_allowed(db, user, payload.gender)
+    if "gender" in provided_fields:
         user.gender = payload.gender
 
     if "date_of_birth" in provided_fields:

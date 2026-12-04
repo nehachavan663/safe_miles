@@ -5,7 +5,6 @@ import { LogOutIcon, MenuIcon, XIcon } from '../components/Icons'
 import { Logo } from '../components/Logo'
 import ThemeToggle from '../components/ThemeToggle'
 import { useAuth } from '../hooks/useAuth'
-import { hasPlatformAccess } from '../utils/access'
 import { getFirstName, getInitials } from '../utils/format'
 import { dashboardNavigation } from '../utils/navigation'
 import type { DashboardNavItem } from '../utils/navigation'
@@ -20,11 +19,9 @@ export default function DashboardLayout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const visibleNavigation = hasPlatformAccess(user)
-    ? dashboardNavigation.filter(
-        (item) => !item.adminOnly || user?.role === 'admin',
-      )
-    : dashboardNavigation.filter((item) => item.to === '/profile')
+  const visibleNavigation = dashboardNavigation.filter(
+    (item) => !item.adminOnly || user?.role === 'admin',
+  )
 
   const activeItem = visibleNavigation.find(
     (item) => item.available && item.to === location.pathname,

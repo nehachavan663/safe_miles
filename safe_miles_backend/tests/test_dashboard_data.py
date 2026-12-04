@@ -43,9 +43,7 @@ def test_dashboard_sources_separate_driver_and_passenger_activity(
         username="dashboard.driver",
         full_name="Dashboard Driver",
     )
-    other_ride = client.post(
-        "/api/v1/rides", json=ride_payload(), headers=csrf_headers
-    )
+    other_ride = client.post("/api/v1/rides", json=ride_payload(), headers=csrf_headers)
     assert other_ride.status_code == 201, other_ride.text
 
     register_and_login(
@@ -106,9 +104,7 @@ def test_dashboard_sources_separate_driver_and_passenger_activity(
     passenger_bookings = [
         item for item in bookings if item["passenger"]["username"] == "dashboard.both"
     ]
-    assert [item["ride"]["id"] for item in passenger_bookings] == [
-        other_ride.json()["id"]
-    ]
+    assert [item["ride"]["id"] for item in passenger_bookings] == [other_ride.json()["id"]]
 
     trips = client.get("/api/v1/trips").json()
     assert {trip["id"] for trip in trips} == {
@@ -132,9 +128,7 @@ def test_pending_request_data_allows_cancelled_rides_to_be_excluded(
         username="dashboard.pending.driver",
         full_name="Dashboard Pending Driver",
     )
-    ride = client.post(
-        "/api/v1/rides", json=ride_payload(), headers=csrf_headers
-    )
+    ride = client.post("/api/v1/rides", json=ride_payload(), headers=csrf_headers)
     assert ride.status_code == 201, ride.text
     ride_id = ride.json()["id"]
 
@@ -158,9 +152,7 @@ def test_pending_request_data_allows_cancelled_rides_to_be_excluded(
     assert incoming[0]["status"] == "pending"
     assert incoming[0]["ride"]["status"] == "scheduled"
 
-    cancelled = client.post(
-        f"/api/v1/rides/{ride_id}/cancel", headers=csrf_headers
-    )
+    cancelled = client.post(f"/api/v1/rides/{ride_id}/cancel", headers=csrf_headers)
     assert cancelled.status_code == 200, cancelled.text
     incoming = client.get("/api/v1/rides/join-requests/incoming").json()
     assert len(incoming) == 1
@@ -178,17 +170,13 @@ def test_trip_lifecycle_is_visible_in_dashboard_trip_source(
     scheduled = client.get("/api/v1/trips").json()
     assert [trip["status"] for trip in scheduled] == ["scheduled"]
 
-    started = client.post(
-        f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers
-    )
+    started = client.post(f"/api/v1/trips/{ride['id']}/start", headers=csrf_headers)
     assert started.status_code == 200, started.text
     ongoing = client.get("/api/v1/trips").json()
     assert [trip["status"] for trip in ongoing] == ["in_progress"]
     assert all(trip["started_at"] is not None for trip in ongoing)
 
-    completed = client.post(
-        f"/api/v1/trips/{ride['id']}/complete", headers=csrf_headers
-    )
+    completed = client.post(f"/api/v1/trips/{ride['id']}/complete", headers=csrf_headers)
     assert completed.status_code == 200, completed.text
     finished = client.get("/api/v1/trips").json()
     assert [trip["status"] for trip in finished] == ["completed"]

@@ -1,7 +1,5 @@
 import axios from 'axios'
 
-import type { CsrfResponse } from '../types'
-
 const CSRF_HEADER = 'X-CSRF-Token'
 const UNSAFE_METHODS = new Set(['post', 'put', 'patch', 'delete'])
 

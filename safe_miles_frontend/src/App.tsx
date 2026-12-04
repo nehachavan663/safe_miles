@@ -2,7 +2,6 @@ import { useMemo } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 
 import GuestRoute from './components/GuestRoute'
-import PlatformAccessRoute from './components/PlatformAccessRoute'
 import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeContext'
@@ -11,6 +10,7 @@ import DashboardLayout from './layouts/DashboardLayout'
 import MainLayout from './layouts/MainLayout'
 import Admin from './pages/Admin'
 import Dashboard from './pages/Dashboard'
+import EmergencyAccess from './pages/EmergencyAccess'
 import FindRide from './pages/FindRide'
 import Login from './pages/Login'
 import NotFound from './pages/NotFound'
@@ -18,7 +18,6 @@ import Notifications from './pages/Notifications'
 import OfferRide from './pages/OfferRide'
 import Profile from './pages/Profile'
 import Ratings from './pages/Ratings'
-import Restricted from './pages/Restricted'
 import Register from './pages/Register'
 import RideRequests from './pages/RideRequests'
 import SafetyCenter from './pages/SafetyCenter'
@@ -41,35 +40,27 @@ export default function App() {
                 { path: '/register', element: <Register /> },
               ],
             },
+            { path: '/emergency/:token', element: <EmergencyAccess /> },
             { path: '*', element: <NotFound /> },
           ],
         },
         {
           element: <ProtectedRoute />,
           children: [
-            { path: '/restricted', element: <Restricted /> },
             {
               element: <DashboardLayout />,
-              children: [{ path: '/profile', element: <Profile /> }],
-            },
-            {
-              element: <PlatformAccessRoute />,
               children: [
-                {
-                  element: <DashboardLayout />,
-                  children: [
-                    { path: '/admin', element: <Admin /> },
-                    { path: '/dashboard', element: <Dashboard /> },
-                    { path: '/notifications', element: <Notifications /> },
-                    { path: '/ratings', element: <Ratings /> },
-                    { path: '/rides', element: <FindRide /> },
-                    { path: '/rides/offer', element: <OfferRide /> },
-                    { path: '/rides/requests', element: <RideRequests /> },
-                    { path: '/safety', element: <SafetyCenter /> },
-                    { path: '/safety/sos', element: <SosEmergency /> },
-                    { path: '/trusted-contacts', element: <TrustedContacts /> },
-                  ],
-                },
+                { path: '/profile', element: <Profile /> },
+                { path: '/admin', element: <Admin /> },
+                { path: '/dashboard', element: <Dashboard /> },
+                { path: '/notifications', element: <Notifications /> },
+                { path: '/ratings', element: <Ratings /> },
+                { path: '/rides', element: <FindRide /> },
+                { path: '/rides/offer', element: <OfferRide /> },
+                { path: '/rides/requests', element: <RideRequests /> },
+                { path: '/safety', element: <SafetyCenter /> },
+                { path: '/safety/sos', element: <SosEmergency /> },
+                { path: '/trusted-contacts', element: <TrustedContacts /> },
               ],
             },
           ],

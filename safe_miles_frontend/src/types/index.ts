@@ -40,7 +40,7 @@ export interface RegisterPayload {
   email: string
   password: string
   confirm_password: string
-  gender: string
+  gender?: string | null
   accept_terms: boolean
 }
 
@@ -71,6 +71,9 @@ export interface RideDriver {
   username: string
   is_verified?: boolean
   verification_status?: string
+  average_rating?: number | null
+  rating_count?: number | null
+  completed_trips?: number | null
 }
 
 export interface Ride {
@@ -204,10 +207,13 @@ export interface RideMatch {
   vehicle_plate: string | null
   women_only: boolean
   status: string
+  match_rank?: number
   compatibility_score: number
   route_compatibility_score: number
   time_compatibility_score: number
   proximity_score: number
+  seat_compatibility_score?: number
+  trust_score?: number
   preference_score: number
   pickup_distance_km: number
   destination_distance_km: number
@@ -481,6 +487,43 @@ export interface EmergencyAlertDetail extends SosDeliveryState {
 }
 
 export type EmergencyAlertStatus = 'resolved' | 'false_alarm'
+
+export interface EmergencyAccessInfo {
+  alert_id: string
+  alert_status: EmergencyAlertStatusValue
+  display_name: string
+  latitude: string | null
+  longitude: string | null
+  location_recorded_at: string | null
+  location_accuracy: string | null
+  is_stale: boolean
+  location_note: string | null
+  expires_at: string
+}
+
+export interface AdminDeliveryCounts {
+  sms: number
+  email: number
+  pending: number
+  accepted: number
+  confirmed: number
+  failed: number
+  retrying: number
+}
+
+export interface AdminEmergencyAlertRead {
+  alert: EmergencyAlert
+  display_name: string
+  location_available: boolean
+  resolution_status: EmergencyAlertStatusValue
+  counts: AdminDeliveryCounts
+  active_tokens: number
+}
+
+export interface AdminRetryResult {
+  requeued: number
+  skipped: number
+}
 
 export interface Rating {
   id: string

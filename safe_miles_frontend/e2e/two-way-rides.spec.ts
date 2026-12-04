@@ -8,10 +8,12 @@ import {
   type Page,
 } from '@playwright/test'
 
+import {
+  registerAndLogin,
+  setGender,
+} from './support/registration.js'
+
 const BASE_URL = 'http://127.0.0.1:5173'
-const PASSWORD = 'StrongPass1!'
-const RESTRICTION_MESSAGE =
-  'Sorry, Safe Miles is currently available only to women.'
 
 type RideRoute = {
   origin: string
@@ -216,36 +218,6 @@ async function mockExternalMaps(context: BrowserContext) {
   )
 }
 
-async function registerAndLogin(
-  page: Page,
-  values: { fullName: string; username: string; email: string },
-) {
-  await page.goto('/register')
-  await page.locator('#full-name').fill(values.fullName)
-  await page.locator('#username').fill(values.username)
-  await page.locator('#email').fill(values.email)
-  await page.locator('#password').fill(PASSWORD)
-  await page.locator('#confirm-password').fill(PASSWORD)
-  await page.locator('#gender').selectOption('woman')
-  await page.locator('.checkbox-field input[type="checkbox"]').check()
-  await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page).toHaveURL(/\/login$/)
-
-  await page.locator('#email').fill(values.email)
-  await page.locator('#password').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page).toHaveURL(/\/dashboard$/)
-}
-
-async function setGender(page: Page, gender: 'woman' | 'man') {
-  await page.goto('/profile')
-  const genderField = page.locator('#gender')
-  if ((await genderField.inputValue()) === gender) return
-  await genderField.selectOption(gender)
-  await page.getByRole('button', { name: 'Save changes' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
-}
-
 async function chooseLocation(
   page: Page,
   inputId: string,
@@ -300,7 +272,7 @@ async function publishRide(
   await page.locator('#vehicle-type').selectOption(route.type)
   await page.locator('#vehicle-plate').fill(route.plate)
   const womenOnlyCheckbox = page.getByRole('checkbox', {
-    name: 'Women-only ride',
+    name: 'Women-only preference ride',
   })
   if (womenOnly) {
     await womenOnlyCheckbox.check()
@@ -341,7 +313,7 @@ async function searchForRide(
   await page.locator('#search-departure-time').fill(route.departure)
   if (options.womenOnly === false) {
     await page
-      .getByRole('checkbox', { name: 'Women-only rides only' })
+      .getByRole('checkbox', { name: 'Women-only preference rides only' })
       .uncheck()
   }
   await page.getByRole('button', { name: 'Search rides' }).click()
@@ -699,6 +671,11 @@ test.describe.serial('complete two-account two-way verification', () => {
     })
     await setGender(pageB, 'woman')
 
+    const routeA = withPlate(ROUTE_A, `A${suffix}`)
+    routeA.departure = localDepartureInMinutes(120)
+    const routeB = withPlate(ROUTE_B, `B${suffix}`)
+    routeB.departure = localDepartureInMinutes(180)
+
     state = {
       contextA,
       contextB,
@@ -706,8 +683,8 @@ test.describe.serial('complete two-account two-way verification', () => {
       pageB,
       nameA,
       nameB,
-      routeA: withPlate(ROUTE_A, `A${suffix}`),
-      routeB: withPlate(ROUTE_B, `B${suffix}`),
+      routeA,
+      routeB,
     }
   })
 
@@ -1327,11 +1304,7 @@ test('cancelled and completed rides reject new requests in the real stack', asyn
     await passengerPage.goto('/profile')
     await passengerPage.locator('#gender').selectOption('man')
     await passengerPage.getByRole('button', { name: 'Save changes' }).click()
-    await expect(
-      passengerPage.getByText(
-        /Cancel or complete your women-only booking before changing this profile field\./,
-      ),
-    ).toBeVisible()
+    await expect(passengerPage.getByText('Saved')).toBeVisible()
 
     await startAndCompleteTrip(driverPage, completedRoute)
     await expectApiError(
@@ -1357,64 +1330,80 @@ test('cancelled and completed rides reject new requests in the real stack', asyn
   }
 })
 
-test('ineligible existing accounts are blocked across the UI and API', async ({
+test('any gender can use ride and safety features across the UI and API', async ({
   browser,
 }) => {
   const suffix = `w${Date.now().toString().slice(-7)}`
-  const driverName = `Eligibility Driver ${suffix}`
-  const ineligibleName = `Ineligible Rider ${suffix}`
+  const driverName = `Open Driver ${suffix}`
+  const passengerName = `Open Rider ${suffix}`
 
   const driverContext = await browser.newContext({ baseURL: BASE_URL })
-  const ineligibleContext = await browser.newContext({ baseURL: BASE_URL })
+  const passengerContext = await browser.newContext({ baseURL: BASE_URL })
   await mockExternalMaps(driverContext)
-  await mockExternalMaps(ineligibleContext)
+  await mockExternalMaps(passengerContext)
 
   try {
     const driverPage = await driverContext.newPage()
-    const ineligiblePage = await ineligibleContext.newPage()
+    const passengerPage = await passengerContext.newPage()
 
     await registerAndLogin(driverPage, {
       fullName: driverName,
-      username: `eligibility.driver${suffix}`,
-      email: `eligibility.driver${suffix}@example.com`,
+      username: `open.driver${suffix}`,
+      email: `open.driver${suffix}@example.com`,
     })
-    await registerAndLogin(ineligiblePage, {
-      fullName: ineligibleName,
-      username: `eligibility.rider${suffix}`,
-      email: `eligibility.rider${suffix}@example.com`,
+    await registerAndLogin(passengerPage, {
+      fullName: passengerName,
+      username: `open.rider${suffix}`,
+      email: `open.rider${suffix}@example.com`,
     })
-    await setGender(ineligiblePage, 'man')
+    await setGender(passengerPage, 'man')
 
     const route = withPlate(ROUTE_A, `W${suffix}`)
     const rideId = await publishRide(driverPage, route)
 
-    await ineligiblePage.goto('/rides/offer')
+    await passengerPage.goto('/rides/offer')
     await expect(
-      ineligiblePage.getByRole('heading', { name: 'Access is restricted' }),
-    ).toBeVisible()
-    await expect(
-      ineligiblePage.getByText(RESTRICTION_MESSAGE),
+      passengerPage.getByRole('heading', { name: 'Publish a ride' }),
     ).toBeVisible()
 
-    await ineligiblePage.goto('/rides')
+    await passengerPage.goto('/rides')
     await expect(
-      ineligiblePage.getByRole('heading', { name: 'Access is restricted' }),
+      passengerPage.getByRole('heading', { name: 'Browse upcoming rides' }),
     ).toBeVisible()
 
-    const alerts = await ineligiblePage.request.get(
+    const alerts = await passengerPage.request.get(
       '/api/v1/emergency-alerts/me',
     )
-    expect(alerts.status()).toBe(403)
-    expect((await alerts.json()).detail).toBe(RESTRICTION_MESSAGE)
+    expect(alerts.status()).toBe(200)
 
-    await expectApiError(
-      await postJoinRequest(ineligiblePage, rideId),
-      403,
-      /only to women/i,
+    const passengerRoute = withPlate(ROUTE_B, `X${suffix}`)
+    const passengerRideId = await publishRide(passengerPage, passengerRoute)
+    expect(passengerRideId).toBeTruthy()
+
+    const join = await postJoinRequest(passengerPage, rideId)
+    expect(join.status()).toBe(201)
+
+    const adminList = await passengerPage.request.get(
+      '/api/v1/admin/safety-reports',
     )
+    expect(adminList.status()).toBe(403)
+    expect((await adminList.json()).detail).toBe(
+      'Administrator access is required.',
+    )
+
+    const privateLocations = await passengerPage.request.get(
+      `/api/v1/trips/${rideId}/locations`,
+    )
+    expect(privateLocations.status()).toBe(404)
+
+    const anonymousContext = await browser.newContext({ baseURL: BASE_URL })
+    const anonymousPage = await anonymousContext.newPage()
+    const anonymousRides = await anonymousPage.request.get('/api/v1/rides')
+    expect(anonymousRides.status()).toBe(401)
+    await anonymousContext.close()
   } finally {
     await driverContext.close()
-    await ineligibleContext.close()
+    await passengerContext.close()
   }
 })
 
@@ -1424,7 +1413,7 @@ test('ride discovery separates ranked, nearby and unrelated rides across account
   const suffix = `n${Date.now().toString().slice(-7)}`
   const driverName = `Discovery Driver ${suffix}`
   const passengerName = `Discovery Passenger ${suffix}`
-  const departure = '2031-07-20T10:00'
+  const departure = localDepartureInMinutes(150)
 
   const exactRoute: RideRoute = {
     ...ROUTE_A,
@@ -1518,6 +1507,11 @@ test('ride discovery separates ranked, nearby and unrelated rides across account
       3,
     )
     await expect(exactCard.locator('.ride-match-summary')).toBeVisible()
+    await expect(exactCard.locator('.ride-match-summary')).toContainText(
+      /compatibility/i,
+    )
+    await expect(exactCard).toContainText('Not rated yet')
+    await expect(exactCard).toContainText('0 completed trips')
     await expect(
       rideCardIn(bestSection, exactRoute.plate),
     ).toHaveCount(1)

@@ -1,7 +1,7 @@
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -59,7 +59,7 @@ def _build_ride(capacity: int = 3):
             destination_name="Concurrency Destination",
             destination_latitude=Decimal("13.082700"),
             destination_longitude=Decimal("77.587100"),
-            departure_time=datetime.now(timezone.utc) + timedelta(days=1),
+            departure_time=datetime.now(UTC) + timedelta(days=1),
             available_seats=capacity,
             capacity_seats=capacity,
             price_per_seat=Decimal("25.00"),
@@ -141,9 +141,7 @@ def test_concurrent_approvals_cannot_overbook() -> None:
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(
                 pool.map(
-                    lambda request_id: _approve_in_thread(
-                        request_id, driver_id, barrier
-                    ),
+                    lambda request_id: _approve_in_thread(request_id, driver_id, barrier),
                     [first_request, second_request],
                 )
             )
@@ -152,9 +150,7 @@ def test_concurrent_approvals_cannot_overbook() -> None:
         session = SessionLocal()
         try:
             bookings = list(
-                session.scalars(
-                    select(Booking).where(Booking.ride_id == ride_id)
-                ).all()
+                session.scalars(select(Booking).where(Booking.ride_id == ride_id)).all()
             )
             assert len(bookings) == 1
             assert committed_seat_total(session, ride_id) == 2

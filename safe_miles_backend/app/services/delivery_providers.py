@@ -8,7 +8,7 @@ import time
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -117,7 +117,9 @@ class Msg91SmsProvider(DeliveryProvider):
     channel = DeliveryChannel.SMS
     name = "msg91"
 
-    def __init__(self, *, auth_key: str | None, sender_id: str | None, template_id: str | None) -> None:
+    def __init__(
+        self, *, auth_key: str | None, sender_id: str | None, template_id: str | None
+    ) -> None:
         self.auth_key = auth_key
         self.sender_id = sender_id
         self.template_id = template_id
@@ -305,7 +307,8 @@ def verify_svix_signature(
     signed = message_id.encode("utf-8") + b"." + timestamp.encode("utf-8") + b"." + raw_body
     expected = hmac.new(key, signed, hashlib.sha256).digest()
     matched = False
-    for candidate in signature_header.split(","):
+    # Svix sends a space-separated list of ``v1,<base64>`` signatures.
+    for candidate in signature_header.split():
         version, separator, value = candidate.strip().partition(",")
         if version != "v1" or not separator:
             continue
@@ -339,4 +342,4 @@ def verify_shared_signature(
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)

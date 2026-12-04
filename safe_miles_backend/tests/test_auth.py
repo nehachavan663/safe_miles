@@ -125,7 +125,7 @@ def test_registration_requires_terms(
     assert response.status_code == 422
 
 
-def test_registration_requires_gender(
+def test_registration_without_gender_succeeds(
     client: TestClient,
     csrf_headers: dict[str, str],
 ) -> None:
@@ -138,11 +138,15 @@ def test_registration_requires_gender(
         headers=csrf_headers,
     )
 
-    assert response.status_code == 422
+    assert response.status_code == 201, response.text
+    assert response.json()["gender"] is None
 
 
-@pytest.mark.parametrize("gender", ["man", "prefer_not_to_say"])
-def test_non_female_registration_rejected(
+@pytest.mark.parametrize(
+    "gender",
+    ["woman", "man", "non_binary", "prefer_not_to_say"],
+)
+def test_registration_accepts_every_supported_gender(
     client: TestClient,
     csrf_headers: dict[str, str],
     gender: str,
@@ -157,11 +161,8 @@ def test_non_female_registration_rejected(
         headers=csrf_headers,
     )
 
-    assert response.status_code == 403
-    assert (
-        response.json()["detail"]
-        == "Sorry, Safe Miles is currently available only to women."
-    )
+    assert response.status_code == 201, response.text
+    assert response.json()["gender"] == gender
 
 
 def test_registration_requires_csrf_token(

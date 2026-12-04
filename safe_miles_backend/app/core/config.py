@@ -40,10 +40,12 @@ class Settings(BaseSettings):
     MATCHING_NEARBY_DESTINATION_MAX_KM: float = 8.0
     MATCHING_MAX_DIRECTION_DEVIATION_DEGREES: float = 90.0
     MATCHING_MAX_TIME_FLEXIBILITY_MINUTES: int = 180
-    MATCHING_WEIGHT_ROUTE: float = 0.50
-    MATCHING_WEIGHT_TIME: float = 0.25
-    MATCHING_WEIGHT_PROXIMITY: float = 0.15
-    MATCHING_WEIGHT_PREFERENCE: float = 0.10
+    MATCHING_WEIGHT_ROUTE: float = 0.40
+    MATCHING_WEIGHT_PROXIMITY: float = 0.25
+    MATCHING_WEIGHT_TIME: float = 0.20
+    MATCHING_WEIGHT_SEATS: float = 0.10
+    MATCHING_WEIGHT_TRUST: float = 0.05
+    MATCHING_WEIGHT_PREFERENCE: float = 0.0
 
     TRIP_START_WINDOW_MINUTES: int = 30
 
@@ -73,14 +75,13 @@ class Settings(BaseSettings):
     SOS_DELIVERY_RETRY_BASE_SECONDS: int = 30
     SOS_DELIVERY_RETRY_MAX_SECONDS: int = 600
     SOS_DELIVERY_RETRY_INTERVAL_SECONDS: int = 30
+    # When true, a lightweight background task retries due deliveries. It is
+    # opt-in so development and test runs never make unexpected network calls.
+    SOS_DELIVERY_RETRY_ENABLED: bool = False
 
     @property
     def cors_origins(self) -> list[str]:
-        return [
-            origin.strip()
-            for origin in self.BACKEND_CORS_ORIGINS.split(",")
-            if origin.strip()
-        ]
+        return [origin.strip() for origin in self.BACKEND_CORS_ORIGINS.split(",") if origin.strip()]
 
 
 @lru_cache

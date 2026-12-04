@@ -28,7 +28,6 @@ from app.services.booking_service import (
     list_incoming_requests,
     list_outgoing_requests,
 )
-from app.services.matching_service import WomenOnlyEligibilityError
 
 router = APIRouter(prefix="/rides", tags=["bookings"])
 
@@ -54,18 +53,8 @@ def create_join_request_endpoint(
         ) from exc
     except RideForbiddenError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
-    except WomenOnlyEligibilityError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                "Your profile does not meet women-only ride eligibility. "
-                "Update your profile before requesting a women-only ride."
-            ),
-        ) from exc
     except InvalidRideStateError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except InvalidSeatRequestError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
@@ -76,9 +65,7 @@ def create_join_request_endpoint(
             detail="You already have an active request for this ride.",
         ) from exc
     except BookingConflictError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return JoinRequestRead.model_validate(request)
 
 
@@ -134,18 +121,9 @@ def _decide(
             status_code=status.HTTP_404_NOT_FOUND, detail="Request not found."
         ) from exc
     except RideForbiddenError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
-        ) from exc
-    except WomenOnlyEligibilityError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="The passenger does not meet women-only ride eligibility.",
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except (InvalidRideStateError, InvalidRequestStateError, InsufficientSeatsError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return JoinRequestRead.model_validate(request)
 
 
@@ -192,11 +170,7 @@ def cancel_request_endpoint(
             status_code=status.HTTP_404_NOT_FOUND, detail="Request not found."
         ) from exc
     except RideForbiddenError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except (InvalidRequestStateError, InvalidRideStateError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return JoinRequestRead.model_validate(request)

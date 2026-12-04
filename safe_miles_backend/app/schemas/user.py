@@ -16,8 +16,7 @@ from app.models.enums import UserRole
 
 USERNAME_PATTERN = re.compile(r"^[a-z0-9_.]{3,30}$")
 PHONE_PATTERN = re.compile(r"^\+?[0-9]{7,20}$")
-GENDERS = {"woman", "man", "non_binary", "prefer_not_to_say"}
-REGISTRATION_GENDERS = frozenset({"woman", "man", "prefer_not_to_say"})
+GENDERS = frozenset({"woman", "man", "non_binary", "prefer_not_to_say"})
 
 
 def normalize_email(value: str) -> str:
@@ -49,7 +48,7 @@ class UserRegister(BaseModel):
     email: EmailStr = Field(max_length=255)
     password: str = Field(min_length=8, max_length=128)
     confirm_password: str = Field(min_length=8, max_length=128)
-    gender: str = Field(min_length=1, max_length=30)
+    gender: str | None = Field(default=None, max_length=30)
     accept_terms: bool
 
     @field_validator("full_name")
@@ -86,23 +85,21 @@ class UserRegister(BaseModel):
 
     @field_validator("gender")
     @classmethod
-    def validate_gender(cls, value: str) -> str:
+    def validate_gender(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         normalized = normalize_gender(value)
         if not normalized:
-            raise ValueError("Gender is required.")
-        if normalized not in REGISTRATION_GENDERS:
-            raise ValueError(
-                "Gender must be one of: woman, man, prefer_not_to_say."
-            )
+            return None
+        if normalized not in GENDERS:
+            raise ValueError("Gender must be one of: woman, man, non_binary, prefer_not_to_say.")
         return normalized
 
     @field_validator("accept_terms")
     @classmethod
     def validate_terms(cls, value: bool) -> bool:
         if not value:
-            raise ValueError(
-                "You must accept the Terms of Service and Privacy Policy."
-            )
+            raise ValueError("You must accept the Terms of Service and Privacy Policy.")
         return value
 
     @model_validator(mode="after")
@@ -168,8 +165,7 @@ class UserUpdate(BaseModel):
             return None
         if not PHONE_PATTERN.fullmatch(normalized):
             raise ValueError(
-                "Enter a valid phone number with 7-20 digits, optionally "
-                "prefixed with +."
+                "Enter a valid phone number with 7-20 digits, optionally prefixed with +."
             )
         return normalized
 
@@ -182,10 +178,7 @@ class UserUpdate(BaseModel):
         if not normalized:
             return None
         if normalized not in GENDERS:
-            raise ValueError(
-                "Gender must be one of: woman, man, non_binary, "
-                "prefer_not_to_say."
-            )
+            raise ValueError("Gender must be one of: woman, man, non_binary, prefer_not_to_say.")
         return normalized
 
     @field_validator("date_of_birth")
@@ -196,9 +189,7 @@ class UserUpdate(BaseModel):
         today = date.today()
         if value > today:
             raise ValueError("Date of birth cannot be in the future.")
-        age = today.year - value.year - (
-            (today.month, today.day) < (value.month, value.day)
-        )
+        age = today.year - value.year - ((today.month, today.day) < (value.month, value.day))
         if age < 18:
             raise ValueError("You must be at least 18 years old.")
         if age > 120:

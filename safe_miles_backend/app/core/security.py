@@ -1,6 +1,6 @@
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hmac import compare_digest
 from typing import Any
 
@@ -34,13 +34,9 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 def validate_password_strength(password: str) -> None:
     """Raise ValueError when a password does not meet the policy."""
     if len(password) < PASSWORD_MIN_LENGTH:
-        raise ValueError(
-            f"Password must be at least {PASSWORD_MIN_LENGTH} characters long."
-        )
+        raise ValueError(f"Password must be at least {PASSWORD_MIN_LENGTH} characters long.")
     if len(password) > PASSWORD_MAX_LENGTH:
-        raise ValueError(
-            f"Password must be at most {PASSWORD_MAX_LENGTH} characters long."
-        )
+        raise ValueError(f"Password must be at most {PASSWORD_MAX_LENGTH} characters long.")
     if not re.search(r"[a-z]", password):
         raise ValueError("Password must include a lowercase letter.")
     if not re.search(r"[A-Z]", password):
@@ -56,10 +52,8 @@ def create_access_token(
     expires_delta: timedelta | None = None,
 ) -> str:
     """Create a signed JWT access token for the given subject."""
-    now = datetime.now(timezone.utc)
-    expire = now + (
-        expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    )
+    now = datetime.now(UTC)
+    expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
     payload: dict[str, Any] = {
         "sub": subject,
         "type": ACCESS_TOKEN_TYPE,

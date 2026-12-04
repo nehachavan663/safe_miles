@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from pydantic import (
@@ -12,9 +12,7 @@ from pydantic import (
 
 from app.models.enums import RideStatus
 
-VEHICLE_TYPES = frozenset(
-    {"bike", "car", "auto", "taxi", "van", "bus", "other"}
-)
+VEHICLE_TYPES = frozenset({"bike", "car", "auto", "taxi", "van", "bus", "other"})
 
 
 def normalize_vehicle_make(value: str) -> str:
@@ -41,6 +39,9 @@ class RideDriverRead(BaseModel):
     username: str
     is_verified: bool = False
     verification_status: str = "not_started"
+    average_rating: float | None = None
+    rating_count: int | None = None
+    completed_trips: int | None = None
 
 
 class RideCreate(BaseModel):
@@ -89,7 +90,7 @@ class RideCreate(BaseModel):
     def validate_departure_time(cls, value: datetime) -> datetime:
         if value.tzinfo is None:
             raise ValueError("Departure time must include a timezone.")
-        if value <= datetime.now(timezone.utc):
+        if value <= datetime.now(UTC):
             raise ValueError("Departure time must be in the future.")
         return value
 
@@ -108,20 +109,12 @@ class RideUpdate(BaseModel):
     origin_name: str | None = Field(default=None, min_length=2, max_length=255)
     origin_latitude: Decimal | None = Field(default=None, ge=-90, le=90)
     origin_longitude: Decimal | None = Field(default=None, ge=-180, le=180)
-    destination_name: str | None = Field(
-        default=None, min_length=2, max_length=255
-    )
-    destination_latitude: Decimal | None = Field(
-        default=None, ge=-90, le=90
-    )
-    destination_longitude: Decimal | None = Field(
-        default=None, ge=-180, le=180
-    )
+    destination_name: str | None = Field(default=None, min_length=2, max_length=255)
+    destination_latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    destination_longitude: Decimal | None = Field(default=None, ge=-180, le=180)
     departure_time: datetime | None = None
     available_seats: int | None = Field(default=None, ge=1, le=8)
-    price_per_seat: Decimal | None = Field(
-        default=None, ge=0, le=10000, decimal_places=2
-    )
+    price_per_seat: Decimal | None = Field(default=None, ge=0, le=10000, decimal_places=2)
     vehicle_make: str | None = Field(default=None, max_length=120)
     vehicle_type: str | None = Field(default=None, max_length=32)
     vehicle_plate: str | None = Field(default=None, max_length=30)
@@ -134,7 +127,7 @@ class RideUpdate(BaseModel):
             return None
         if value.tzinfo is None:
             raise ValueError("Departure time must include a timezone.")
-        if value <= datetime.now(timezone.utc):
+        if value <= datetime.now(UTC):
             raise ValueError("Departure time must be in the future.")
         return value
 
@@ -175,16 +168,12 @@ class RideUpdate(BaseModel):
         origin_coords = (self.origin_latitude, self.origin_longitude)
         has_orig_coords = any(c is not None for c in origin_coords)
         if has_orig_coords and not all(c is not None for c in origin_coords):
-            raise ValueError(
-                "Both origin latitude and longitude must be provided together."
-            )
+            raise ValueError("Both origin latitude and longitude must be provided together.")
 
         dest_coords = (self.destination_latitude, self.destination_longitude)
         has_dest_coords = any(c is not None for c in dest_coords)
         if has_dest_coords and not all(c is not None for c in dest_coords):
-            raise ValueError(
-                "Both destination latitude and longitude must be provided together."
-            )
+            raise ValueError("Both destination latitude and longitude must be provided together.")
 
         if (
             self.origin_name is not None

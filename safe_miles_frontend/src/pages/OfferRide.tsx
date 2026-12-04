@@ -33,7 +33,6 @@ import type { CreateRidePayload, Ride, SelectedLocation } from '../types'
 import { formatDateTime } from '../utils/format'
 import { isValidCoordinate } from '../utils/geo'
 import { toRideLocationName } from '../utils/location'
-import { isWomenOnlyEligible } from '../utils/womenOnly'
 import {
   VEHICLE_MAKE_OPTIONS,
   VEHICLE_TYPES,
@@ -151,7 +150,6 @@ const initialValues: OfferFormValues = {
 export default function OfferRide() {
   const { user } = useAuth()
   const { notify } = useToast()
-  const womenOnlyEligible = isWomenOnlyEligible(user)
 
   const [values, setValues] = useState<OfferFormValues>(initialValues)
   const [savedValues, setSavedValues] = useState<OfferFormValues>(initialValues)
@@ -356,7 +354,7 @@ export default function OfferRide() {
         vehicle_make: vehicleMake,
         vehicle_type: values.vehicleType,
         vehicle_plate: values.vehiclePlate.trim() || null,
-        women_only: womenOnlyEligible && values.womenOnly,
+        women_only: values.womenOnly,
       },
     }
   }
@@ -733,21 +731,18 @@ export default function OfferRide() {
                 <input
                   type="checkbox"
                   className="checkbox-input"
-                  checked={womenOnlyEligible && values.womenOnly}
+                  checked={values.womenOnly}
                   onChange={(event) =>
                     setField('womenOnly', event.target.checked)
                   }
-                  disabled={isSubmitting || !womenOnlyEligible}
+                  disabled={isSubmitting}
                 />
-                <span>Women-only ride</span>
+                <span>Women-only preference ride</span>
               </label>
-              {!womenOnlyEligible ? (
-                <p className="field-hint u-mt-2">
-                  Add “woman” to the gender field in{' '}
-                  <Link to="/profile">your profile</Link> to offer women-only
-                  rides. Your ride will be published as an open ride.
-                </p>
-              ) : null}
+              <p className="field-hint u-mt-2">
+                This label is a preference. Safe Miles does not verify any
+                participant's gender in this release.
+              </p>
             </div>
 
             <div className="profile-actions">

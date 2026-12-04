@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,7 +13,7 @@ from app.models.emergency_token import EmergencyAccessToken
 from app.models.enums import DeliveryStatus
 from app.services.delivery_providers import MockSmsProvider, ProviderResult
 from app.services.emergency_access_service import EmergencyAccessError, read_access
-from tests.test_matching_api import login, register_and_login
+from tests.test_matching_api import register_and_login
 
 
 def _register(
@@ -98,9 +98,7 @@ def test_sos_requires_authentication(client: TestClient, csrf_headers: dict[str,
     assert unauthenticated.status_code in (401, 403)
 
 
-def test_sos_alert_is_owner_scoped(
-    client: TestClient, csrf_headers: dict[str, str]
-) -> None:
+def test_sos_alert_is_owner_scoped(client: TestClient, csrf_headers: dict[str, str]) -> None:
     _register(
         client,
         csrf_headers,
@@ -146,9 +144,7 @@ def test_duplicate_active_sos_alert_is_rejected(
     assert duplicate.status_code == 409
 
 
-def test_sos_location_validation(
-    client: TestClient, csrf_headers: dict[str, str]
-) -> None:
+def test_sos_location_validation(client: TestClient, csrf_headers: dict[str, str]) -> None:
     _register(
         client,
         csrf_headers,
@@ -225,9 +221,7 @@ def test_mock_delivery_records_and_channels_fail_independently(
     assert active["access"]["active"] == 1
     assert len(client.get(f"/api/v1/emergency-alerts/{alert_id}/deliveries").json()) == 2
     assert client.get(f"/api/v1/emergency-alerts/{alert_id}/location").json()["available"] is True
-    assert db_session.scalar(
-        select(func.count()).select_from(EmergencyAlertDelivery)
-    ) == 2
+    assert db_session.scalar(select(func.count()).select_from(EmergencyAlertDelivery)) == 2
 
     def reject_sms(self: MockSmsProvider, target: object) -> ProviderResult:
         return ProviderResult(
@@ -294,9 +288,7 @@ def test_sos_idempotency_does_not_duplicate_deliveries(
     assert replay["in_app_notifications_created"] == 0
     assert len(replay["deliveries"]) == 2
     assert all(item["status"] == "accepted" for item in replay["deliveries"])
-    assert db_session.scalar(
-        select(func.count()).select_from(EmergencyAlertDelivery)
-    ) == 2
+    assert db_session.scalar(select(func.count()).select_from(EmergencyAlertDelivery)) == 2
 
     _register(
         client,
@@ -346,9 +338,7 @@ def test_sos_resolution_revokes_access_tokens(
             issued[str(contact_id)] = raw_token
         return tokens
 
-    monkeypatch.setattr(
-        "app.services.emergency_service.issue_tokens", capture_tokens
-    )
+    monkeypatch.setattr("app.services.emergency_service.issue_tokens", capture_tokens)
     user = _register(
         client,
         csrf_headers,
@@ -397,9 +387,7 @@ def test_sos_access_token_expiry_is_enforced(
             issued[str(contact_id)] = raw_token
         return tokens
 
-    monkeypatch.setattr(
-        "app.services.emergency_service.issue_tokens", capture_tokens
-    )
+    monkeypatch.setattr("app.services.emergency_service.issue_tokens", capture_tokens)
     _register(
         client,
         csrf_headers,
@@ -421,7 +409,7 @@ def test_sos_access_token_expiry_is_enforced(
     db_session.execute(
         update(EmergencyAccessToken)
         .where(EmergencyAccessToken.emergency_alert_id == alert_id)
-        .values(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
+        .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
     )
     db_session.commit()
 
@@ -454,25 +442,17 @@ def test_sos_alert_survives_unexpected_dispatch_error(
     def explode(*args: object, **kwargs: object) -> str:
         raise RuntimeError("dispatch crashed")
 
-    monkeypatch.setattr(
-        "app.services.emergency_service.dispatch_delivery_records", explode
-    )
+    monkeypatch.setattr("app.services.emergency_service.dispatch_delivery_records", explode)
     created = _sos(client, csrf_headers)
     assert created.status_code == 201, created.text
     body = created.json()
     assert body["external_delivery"] == "queued"
-    assert all(
-        item["status"] == DeliveryStatus.QUEUED.value
-        for item in body["deliveries"]
-    )
+    assert all(item["status"] == DeliveryStatus.QUEUED.value for item in body["deliveries"])
     assert (
         db_session.scalar(
             select(func.count())
             .select_from(EmergencyAlertDelivery)
-            .where(
-                EmergencyAlertDelivery.emergency_alert_id
-                == uuid.UUID(body["alert"]["id"])
-            )
+            .where(EmergencyAlertDelivery.emergency_alert_id == uuid.UUID(body["alert"]["id"]))
         )
         == 2
     )

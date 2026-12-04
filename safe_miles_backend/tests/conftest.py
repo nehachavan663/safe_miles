@@ -9,7 +9,7 @@ from app.main import app
 
 
 @pytest.fixture()
-def db_session() -> Generator[Session, None, None]:
+def db_session() -> Generator[Session]:
     """Provide a session whose writes are always rolled back after the test.
 
     A savepoint keeps application commits contained while the outer
@@ -33,8 +33,8 @@ def db_session() -> Generator[Session, None, None]:
 
 
 @pytest.fixture()
-def client(db_session: Session) -> Generator[TestClient, None, None]:
-    def override_get_db() -> Generator[Session, None, None]:
+def client(db_session: Session) -> Generator[TestClient]:
+    def override_get_db() -> Generator[Session]:
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db

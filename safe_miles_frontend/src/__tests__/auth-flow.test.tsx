@@ -241,23 +241,34 @@ describe('authentication flows', () => {
     ).toHaveAttribute('href', '/trusted-contacts')
   })
 
-  it('redirects ineligible users to the restricted screen', async () => {
+  it('shows the full dashboard navigation for any gender', async () => {
     authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
     window.history.pushState({}, '', '/dashboard')
     render(<App />)
 
     expect(
-      await screen.findByRole('heading', { name: /access is restricted/i }),
+      await screen.findByRole('heading', { name: /welcome back, aarohi/i }),
     ).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/dashboard')
+
+    const aside = document.querySelector('aside')
+    expect(aside).not.toBeNull()
     expect(
-      screen.getByText(
-        'Sorry, Safe Miles is currently available only to women.',
-      ),
-    ).toBeInTheDocument()
-    expect(window.location.pathname).toBe('/restricted')
+      within(aside as HTMLElement).getByRole('link', { name: 'Dashboard' }),
+    ).toHaveAttribute('href', '/dashboard')
+    expect(
+      within(aside as HTMLElement).getByRole('link', {
+        name: 'SOS Emergency',
+      }),
+    ).toHaveAttribute('href', '/safety/sos')
+    expect(
+      within(aside as HTMLElement).getByRole('link', {
+        name: 'Trusted Contacts',
+      }),
+    ).toHaveAttribute('href', '/trusted-contacts')
   })
 
-  it('asks users with missing gender to update their profile', async () => {
+  it('opens safety routes for users with no declared gender', async () => {
     authMocks.fetchCurrentUser.mockResolvedValue({
       ...testUser,
       gender: null,
@@ -266,37 +277,12 @@ describe('authentication flows', () => {
     render(<App />)
 
     expect(
-      await screen.findByRole('heading', { name: /access is restricted/i }),
+      await screen.findByRole('heading', { name: /sos emergency/i }),
     ).toBeInTheDocument()
-    expect(
-      screen.getByText(/add your gender to your profile/i),
-    ).toBeInTheDocument()
-    expect(window.location.pathname).toBe('/restricted')
+    expect(window.location.pathname).toBe('/safety/sos')
   })
 
-  it('keeps profile access and hides platform navigation for ineligible users', async () => {
-    authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
-    window.history.pushState({}, '', '/profile')
-    render(<App />)
-
-    await screen.findByRole('heading', { name: /profile details/i })
-
-    const aside = document.querySelector('aside')
-    expect(aside).not.toBeNull()
-    expect(
-      within(aside as HTMLElement).getByRole('link', { name: 'My Profile' }),
-    ).toHaveAttribute('href', '/profile')
-    expect(
-      within(aside as HTMLElement).queryByRole('link', { name: 'Dashboard' }),
-    ).not.toBeInTheDocument()
-    expect(
-      within(aside as HTMLElement).queryByRole('link', {
-        name: 'SOS Emergency',
-      }),
-    ).not.toBeInTheDocument()
-  })
-
-  it('allows admins past the women-only route guard', async () => {
+  it('shows the dashboard to admins regardless of gender', async () => {
     authMocks.fetchCurrentUser.mockResolvedValue({
       ...testUser,
       role: 'admin',

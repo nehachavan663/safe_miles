@@ -1,18 +1,22 @@
 import uuid
+from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, ForeignKey, SmallInteger, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
+if TYPE_CHECKING:
+    from app.models.ride import Ride
+    from app.models.user import User
+
 
 class RatingReview(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "ratings_reviews"
+
     __table_args__ = (
         CheckConstraint("rating >= 1 AND rating <= 5", name="ck_rating_range"),
-        UniqueConstraint(
-            "ride_id", "reviewer_id", "reviewee_id", name="uq_review_per_ride"
-        ),
+        UniqueConstraint("ride_id", "reviewer_id", "reviewee_id", name="uq_review_per_ride"),
     )
 
     ride_id: Mapped[uuid.UUID] = mapped_column(

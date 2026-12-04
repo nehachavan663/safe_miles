@@ -2431,6 +2431,25 @@ textarea.field-input {
   color: var(--text);
 }
 
+.ride-trust {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.ride-trust span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.ride-trust svg {
+  color: var(--primary);
+  flex: 0 0 auto;
+}
+
 .ride-actions {
   display: flex;
   flex-wrap: wrap;

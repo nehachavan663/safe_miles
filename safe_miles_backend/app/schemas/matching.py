@@ -54,9 +54,7 @@ class RideMatchRequest(BaseModel):
             self.pickup_latitude == self.destination_latitude
             and self.pickup_longitude == self.destination_longitude
         ):
-            raise ValueError(
-                "Pickup and destination coordinates must be different."
-            )
+            raise ValueError("Pickup and destination coordinates must be different.")
         return self
 
 
@@ -92,10 +90,13 @@ class RideMatchRead(BaseModel):
     vehicle_plate: str | None
     women_only: bool
     status: RideStatus
+    match_rank: int
     compatibility_score: float
     route_compatibility_score: float
     time_compatibility_score: float
     proximity_score: float
+    seat_compatibility_score: float
+    trust_score: float
     preference_score: float
     pickup_distance_km: float
     destination_distance_km: float

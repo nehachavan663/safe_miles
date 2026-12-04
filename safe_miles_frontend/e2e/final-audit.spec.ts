@@ -1,11 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 
-const PASSWORD = 'StrongPass1!'
-const RESTRICTION = 'Sorry, Safe Miles is currently available only to women.'
-
-function uniq(prefix: string) {
-  return `${prefix}${Date.now().toString().slice(-8)}${Math.floor(Math.random()*1000)}`
-}
+import { login, register, uniqueId } from './support/registration.js'
 
 async function mockExternalMaps(context: BrowserContext) {
   await context.route('https://photon.komoot.io/api?**', async (route) => {
@@ -25,28 +20,8 @@ async function mockExternalMaps(context: BrowserContext) {
   await context.route('https://tile.openstreetmap.org/**', (route) => route.abort())
 }
 
-async function register(page: Page, opts: { fullName: string; username: string; email: string; gender: string }) {
-  await page.goto('/register')
-  await page.locator('#full-name').fill(opts.fullName)
-  await page.locator('#username').fill(opts.username)
-  await page.locator('#email').fill(opts.email)
-  await page.locator('#password').fill(PASSWORD)
-  await page.locator('#confirm-password').fill(PASSWORD)
-  await page.locator('#gender').selectOption(opts.gender)
-  await page.locator('.checkbox-field input[type="checkbox"]').check()
-  await page.getByRole('button', { name: 'Create account' }).click()
-}
-
-async function login(page: Page, email: string, password = PASSWORD) {
-  await page.goto('/login')
-  await page.locator('#email').fill(email)
-  await page.locator('#password').fill(password)
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page).toHaveURL(/\/dashboard$/)
-}
-
-async function registerAndLoginWoman(page: Page, prefix: string) {
-  const id = uniq(prefix)
+async function registerAndLoginDefault(page: Page, prefix: string) {
+  const id = uniqueId(prefix)
   const email = `${id}@example.com`
   await register(page, { fullName: `Audit ${prefix}`, username: id.slice(0, 30), email, gender: 'woman' })
   await expect(page).toHaveURL(/\/login$/)
@@ -75,12 +50,12 @@ async function collectConsoleErrors(page: Page) {
 }
 
 test.describe('final audit', () => {
-  test('all pages load for eligible woman, responsive and theme', async ({ browser }) => {
+  test('all pages load for an authenticated user, responsive and theme', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
     await mockExternalMaps(context)
     const page = await context.newPage()
     const errors = await collectConsoleErrors(page)
-    await registerAndLoginWoman(page, 'pages')
+    await registerAndLoginDefault(page, 'pages')
 
     const routes: Array<{ path: string; heading: RegExp; nav?: boolean }> = [
       { path: '/dashboard', heading: /welcome back/i },
@@ -133,48 +108,39 @@ test.describe('final audit', () => {
     await context.close()
   })
 
-  test('women-only scenarios: registration, restricted, missing gender recovery, admin, direct API 403', async ({ browser }) => {
+  test('gender-independent access: registration, gender edits, missing gender, protected APIs', async ({ browser }) => {
     const context = await browser.newContext()
     await mockExternalMaps(context)
     const page = await context.newPage()
 
-    // registration rejection
-    const id = uniq('rej')
-    await register(page, { fullName: `Reject ${id}`, username: id.slice(0, 30), email: `${id}@example.com`, gender: 'man' })
-    await expect(page.getByText(RESTRICTION)).toBeVisible()
-    await expect(page).toHaveURL(/\/register$/)
-    await page.locator('#gender').selectOption('prefer_not_to_say')
-    await page.getByRole('button', { name: 'Create account' }).click()
-    await expect(page.getByText(RESTRICTION)).toBeVisible()
+    // any gender can register
+    const id = uniqueId('open')
+    await register(page, { fullName: `Open ${id}`, username: id.slice(0, 30), email: `${id}@example.com`, gender: 'man' })
+    await expect(page).toHaveURL(/\/login$/)
 
-    // eligible woman -> become ineligible
-    await registerAndLoginWoman(page, 'wg')
+    await login(page, `${id}@example.com`)
     await page.goto('/profile')
-    await page.locator('#gender').selectOption('man')
+    await page.locator('#gender').selectOption('non_binary')
     await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByText('Saved')).toBeVisible()
     await page.goto('/rides')
-    await expect(page).toHaveURL(/\/restricted$/)
-    await expect(page.getByText(RESTRICTION)).toBeVisible()
+    await expect(page).toHaveURL(/\/rides$/)
     const me = await page.request.get('/api/v1/users/me')
     expect(me.status()).toBe(200)
     for (const path of ['/api/v1/rides', '/api/v1/rides/bookings/mine', '/api/v1/notifications', '/api/v1/trips', '/api/v1/trusted-contacts', '/api/v1/emergency-alerts/me', '/api/v1/safety-reports/me', '/api/v1/ratings/me/written']) {
       const r = await page.request.get(path)
-      expect(r.status(), path).toBe(403)
-      expect((await r.json()).detail, path).toBe(RESTRICTION)
+      expect(r.status(), path).toBe(200)
     }
-    const sos = await page.request.post('/api/v1/emergency-alerts', { headers: await csrf(page), data: {} })
-    expect(sos.status()).toBe(403)
-    expect((await sos.json()).detail).toBe(RESTRICTION)
 
-    // missing gender recovery
+    // missing gender does not block access
     await page.goto('/profile')
     const headers = await csrf(page)
     const clear = await page.request.put('/api/v1/users/me', { headers, data: { gender: null } })
     expect(clear.status()).toBe(200)
     await page.reload()
     await page.goto('/rides')
-    await expect(page).toHaveURL(/\/restricted$/)
+    await expect(page).toHaveURL(/\/rides$/)
+    await expect(page.getByRole('heading', { name: 'Browse upcoming rides' })).toBeVisible()
     await page.goto('/profile')
     await page.locator('#gender').selectOption('woman')
     await page.getByRole('button', { name: 'Save changes' }).click()

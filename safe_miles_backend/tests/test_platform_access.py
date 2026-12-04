@@ -1,7 +1,7 @@
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import WOMEN_ONLY_PLATFORM_MESSAGE
 from app.core.security import hash_password
 from app.models.enums import UserRole
 from app.models.user import User
@@ -16,10 +16,17 @@ def register_and_login(
     *,
     email: str,
     username: str,
+    gender: object = "woman",
 ) -> None:
+    payload = build_registration(email=email, username=username)
+    if gender is None:
+        payload.pop("gender")
+    else:
+        payload["gender"] = gender
+
     response = client.post(
         "/api/v1/auth/register",
-        json=build_registration(email=email, username=username),
+        json=payload,
         headers=csrf_headers,
     )
     assert response.status_code == 201, response.text
@@ -32,68 +39,43 @@ def register_and_login(
     assert login.status_code == 200, login.text
 
 
-def test_eligible_woman_can_access_protected_features(
-    client: TestClient, csrf_headers: dict[str, str]
+@pytest.mark.parametrize(
+    "gender",
+    ["woman", "man", "non_binary", "prefer_not_to_say", None],
+)
+def test_every_registered_user_can_access_protected_features(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+    gender: object,
 ) -> None:
     register_and_login(
         client,
         csrf_headers,
-        email="eligible@example.com",
-        username="eligible.user",
+        email="member@example.com",
+        username="member.one",
+        gender=gender,
     )
 
-    assert client.get("/api/v1/rides/all").status_code == 200
-    assert client.get("/api/v1/trusted-contacts").status_code == 200
-    assert client.get("/api/v1/emergency-alerts/me").status_code == 200
-
-
-def test_ineligible_existing_user_is_blocked_from_protected_features(
-    client: TestClient, csrf_headers: dict[str, str]
-) -> None:
-    register_and_login(
-        client,
-        csrf_headers,
-        email="ineligible@example.com",
-        username="ineligible.user",
-    )
-
-    profile_update = client.put(
-        "/api/v1/users/me",
-        json={"gender": "man"},
-        headers=csrf_headers,
-    )
-    assert profile_update.status_code == 200, profile_update.text
-
-    protected_paths = [
+    for path in (
         "/api/v1/rides/all",
         "/api/v1/trusted-contacts",
         "/api/v1/emergency-alerts/me",
         "/api/v1/safety-reports/me",
-    ]
-    for path in protected_paths:
+    ):
         response = client.get(path)
-        assert response.status_code == 403, path
-        assert response.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
-
-    sos = client.post(
-        "/api/v1/emergency-alerts",
-        json={},
-        headers=csrf_headers,
-    )
-    assert sos.status_code == 403
-    assert sos.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
-
-    assert client.get("/api/v1/users/me").status_code == 200
+        assert response.status_code == 200, (path, response.text)
 
 
-def test_missing_gender_is_blocked_but_profile_stays_editable(
-    client: TestClient, csrf_headers: dict[str, str]
+def test_profile_email_and_gender_remain_editable(
+    client: TestClient,
+    csrf_headers: dict[str, str],
 ) -> None:
     register_and_login(
         client,
         csrf_headers,
-        email="missing.gender@example.com",
-        username="missing.gender",
+        email="profile.access@example.com",
+        username="profile.access",
+        gender="woman",
     )
 
     cleared = client.put(
@@ -103,24 +85,19 @@ def test_missing_gender_is_blocked_but_profile_stays_editable(
     )
     assert cleared.status_code == 200, cleared.text
 
-    rides = client.get("/api/v1/rides")
-    assert rides.status_code == 403
-    assert rides.json()["detail"] == WOMEN_ONLY_PLATFORM_MESSAGE
-
-    profile = client.get("/api/v1/users/me")
-    assert profile.status_code == 200
-    assert profile.json()["gender"] is None
+    assert client.get("/api/v1/rides").status_code == 200
 
     restored = client.put(
         "/api/v1/users/me",
-        json={"gender": "woman"},
+        json={"gender": "man"},
         headers=csrf_headers,
     )
-    assert restored.status_code == 200
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["gender"] == "man"
     assert client.get("/api/v1/rides").status_code == 200
 
 
-def test_admin_access_is_not_blocked_by_women_only_guard(
+def test_admin_access_is_preserved(
     client: TestClient, csrf_headers: dict[str, str], db_session: Session
 ) -> None:
     admin = User(

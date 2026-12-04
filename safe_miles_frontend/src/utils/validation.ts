@@ -19,12 +19,10 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const USERNAME_PATTERN = /^[a-z0-9_.]{3,30}$/i
 const PHONE_PATTERN = /^\+?[0-9]{7,20}$/
 
-export const WOMEN_ONLY_PLATFORM_MESSAGE =
-  'Sorry, Safe Miles is currently available only to women.'
-
 export const GENDER_OPTIONS = [
-  { value: 'woman', label: 'Female' },
-  { value: 'man', label: 'Male' },
+  { value: 'woman', label: 'Woman' },
+  { value: 'man', label: 'Man' },
+  { value: 'non_binary', label: 'Non-binary' },
   { value: 'prefer_not_to_say', label: 'Prefer not to say' },
 ]
 
@@ -38,16 +36,6 @@ export function normalizeUsername(value: string): string {
 
 export function normalizeFullName(value: string): string {
   return value.trim().replace(/\s+/g, ' ')
-}
-
-export function validateRegistrationGender(value: string): string | undefined {
-  if (!value) {
-    return 'Select your gender.'
-  }
-  if (value !== 'woman') {
-    return WOMEN_ONLY_PLATFORM_MESSAGE
-  }
-  return undefined
 }
 
 export function validateFullName(value: string): string | undefined {
@@ -194,9 +182,6 @@ export function validateRegisterForm(
     values.confirmPassword,
   )
   if (confirmError) errors.confirmPassword = confirmError
-
-  const genderError = validateRegistrationGender(values.gender)
-  if (genderError) errors.gender = genderError
 
   if (!values.acceptTerms) {
     errors.acceptTerms = 'Please accept the terms and privacy notice.'

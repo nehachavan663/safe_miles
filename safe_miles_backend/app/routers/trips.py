@@ -37,9 +37,7 @@ def list_trips_endpoint(current_user: CurrentUser, db: DbSession) -> list[TripRe
 
 
 @router.get("/{ride_id}", response_model=TripRead, summary="Read a trip")
-def get_trip_endpoint(
-    ride_id: UUID, current_user: CurrentUser, db: DbSession
-) -> TripRead:
+def get_trip_endpoint(ride_id: UUID, current_user: CurrentUser, db: DbSession) -> TripRead:
     return _trip_or_404(ride_id, current_user, db)
 
 
@@ -58,26 +56,16 @@ def _transition(
             status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found."
         ) from exc
     except TripForbiddenError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except InvalidTripStateError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
 @router.post("/{ride_id}/start", response_model=TripRead, summary="Start a trip")
-def start_trip_endpoint(
-    ride_id: UUID, current_user: MutationUser, db: DbSession
-) -> TripRead:
+def start_trip_endpoint(ride_id: UUID, current_user: MutationUser, db: DbSession) -> TripRead:
     return _transition(db, current_user, ride_id, "start")
 
 
-@router.post(
-    "/{ride_id}/complete", response_model=TripRead, summary="Complete a trip"
-)
-def complete_trip_endpoint(
-    ride_id: UUID, current_user: MutationUser, db: DbSession
-) -> TripRead:
+@router.post("/{ride_id}/complete", response_model=TripRead, summary="Complete a trip")
+def complete_trip_endpoint(ride_id: UUID, current_user: MutationUser, db: DbSession) -> TripRead:
     return _transition(db, current_user, ride_id, "complete")
