@@ -24,6 +24,12 @@ class DeliveryTarget:
     message: str
     link: str
     idempotency_key: str
+    emergency_message: str | None = None
+    owner_name: str | None = None
+    latitude: str | None = None
+    longitude: str | None = None
+    maps_url: str | None = None
+    triggered_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +40,7 @@ class ProviderResult:
     failure_code: str | None = None
     failure_reason: str | None = None
     transient: bool = False
+    retry_after_seconds: int | None = None
 
 
 class DeliveryProvider(ABC):
@@ -68,6 +75,17 @@ def _transient(code: str, reason: object) -> ProviderResult:
         failure_reason=_sanitize(reason),
         transient=True,
     )
+
+
+def _retry_after_seconds(exc: HTTPError) -> int | None:
+    raw = exc.headers.get("Retry-After") if exc.headers is not None else None
+    if raw is None:
+        return None
+    try:
+        seconds = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return seconds if seconds > 0 else None
 
 
 class MockSmsProvider(DeliveryProvider):
@@ -188,6 +206,98 @@ class Msg91SmsProvider(DeliveryProvider):
         )
 
 
+class MisconfiguredProvider(DeliveryProvider):
+    """Fail loudly instead of silently using a mock provider in live mode."""
+
+    def __init__(self, channel: DeliveryChannel, name: str, reason: str) -> None:
+        self.channel = channel
+        self.name = name
+        self.reason = reason
+
+    def send(self, target: DeliveryTarget) -> ProviderResult:
+        return _permanent("provider_not_configured", self.reason)
+
+
+def _email_details(target: DeliveryTarget) -> dict[str, str]:
+    owner_name = target.owner_name or "Safe Miles user"
+    message = target.emergency_message or target.message
+    coords = (
+        f"{target.latitude}, {target.longitude}"
+        if target.latitude is not None and target.longitude is not None
+        else "Location unavailable"
+    )
+    maps_url = target.maps_url or ""
+    triggered = (
+        target.triggered_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+        if target.triggered_at is not None
+        else "Timestamp unavailable"
+    )
+    return {
+        "owner_name": owner_name,
+        "message": message,
+        "coords": coords,
+        "maps_url": maps_url,
+        "triggered": triggered,
+    }
+
+
+def _emergency_email_body(target: DeliveryTarget) -> tuple[str, str, str]:
+    details = _email_details(target)
+    owner_name = details["owner_name"]
+    message = details["message"]
+    coords = details["coords"]
+    maps_url = details["maps_url"]
+    triggered = details["triggered"]
+
+    subject = f"Safe Miles emergency alert from {_sanitize(owner_name)}"
+    text_lines = [
+        f"Hello {target.contact_name},",
+        "",
+        f"{owner_name} triggered a Safe Miles emergency SOS alert.",
+        "",
+        f"Emergency message: {message}",
+        f"Captured GPS coordinates: {coords}",
+        f"Google Maps location: {maps_url or 'Unavailable'}",
+        f"Alert time: {triggered}",
+    ]
+    if target.link:
+        text_lines.extend(["", f"Emergency access link: {target.link}"])
+    text_lines.extend(
+        [
+            "",
+            "This is an automated emergency notification from Safe Miles. "
+            "Treat it as urgent and contact the person or local emergency services.",
+        ]
+    )
+    text = "\n".join(text_lines)
+
+    maps_html = (
+        f'<a href="{html.escape(maps_url, quote=True)}">Open in Google Maps</a>'
+        if maps_url
+        else "Location unavailable"
+    )
+    link_html = (
+        f'<p><a href="{html.escape(target.link, quote=True)}">'
+        "Open emergency location page</a></p>"
+        if target.link
+        else ""
+    )
+    html_body = (
+        f"<p>Hello {html.escape(target.contact_name)},</p>"
+        f"<p><strong>{html.escape(owner_name)}</strong> triggered a Safe Miles "
+        "emergency SOS alert.</p>"
+        f"<p><strong>Emergency message:</strong> "
+        f"{html.escape(message).replace(chr(10), '<br>')}</p>"
+        f"<p><strong>Captured GPS coordinates:</strong> {html.escape(coords)}</p>"
+        f"<p><strong>Google Maps location:</strong> {maps_html}</p>"
+        f"<p><strong>Alert time:</strong> {html.escape(triggered)}</p>"
+        f"{link_html}"
+        "<p>This is an automated emergency notification from Safe Miles. "
+        "Treat it as urgent and contact the person or local emergency services.</p>"
+    )
+    return subject, text, html_body
+
+
 class ResendEmailProvider(DeliveryProvider):
     channel = DeliveryChannel.EMAIL
     name = "resend"
@@ -202,20 +312,14 @@ class ResendEmailProvider(DeliveryProvider):
         if not self.api_key or not self.from_email:
             return _permanent("missing_credentials", "Resend credentials are not configured.")
 
-        escaped_name = html.escape(target.contact_name)
-        escaped_message = html.escape(target.message).replace("\n", "<br>")
-        escaped_link = html.escape(target.link, quote=True)
+        subject, text, html_body = _emergency_email_body(target)
         body = json.dumps(
             {
                 "from": self.from_email,
                 "to": [target.recipient],
-                "subject": "Safe Miles emergency alert",
-                "text": f"{target.contact_name},\n\n{target.message}\n\nView location: {target.link}",
-                "html": (
-                    f"<p>Hello {escaped_name},</p><p>{escaped_message}</p>"
-                    f'<p><a href="{escaped_link}">View emergency location</a></p>'
-                    "<p>The link expires soon and may be revoked by an administrator.</p>"
-                ),
+                "subject": subject,
+                "text": text,
+                "html": html_body,
             }
         ).encode("utf-8")
         request = Request(
@@ -239,7 +343,14 @@ class ResendEmailProvider(DeliveryProvider):
             if exc.code in (400, 401, 403, 404, 422):
                 return _permanent("provider_rejected", payload.get("message") or exc.reason)
             if exc.code == 429:
-                return _transient("provider_rate_limit", payload.get("message") or exc.reason)
+                return ProviderResult(
+                    accepted=False,
+                    status=DeliveryStatus.FAILED,
+                    failure_code="provider_rate_limit",
+                    failure_reason=_sanitize(payload.get("message") or exc.reason),
+                    transient=True,
+                    retry_after_seconds=_retry_after_seconds(exc),
+                )
             return _transient("provider_unavailable", payload.get("message") or exc.reason)
         except (URLError, TimeoutError, ValueError, UnicodeDecodeError) as exc:
             return _transient("provider_unavailable", exc)
@@ -249,6 +360,92 @@ class ResendEmailProvider(DeliveryProvider):
         return ProviderResult(
             accepted=True,
             provider_message_id=str(payload["id"])[:255],
+            status=DeliveryStatus.ACCEPTED,
+        )
+
+
+class SendlibertyEmailProvider(DeliveryProvider):
+    channel = DeliveryChannel.EMAIL
+    name = "sendliberty"
+
+    def __init__(self, *, api_key: str | None, from_email: str | None) -> None:
+        self.api_key = api_key
+        self.from_email = from_email
+
+    def send(self, target: DeliveryTarget) -> ProviderResult:
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", target.recipient):
+            return _permanent("invalid_recipient", "Recipient is not a valid email address.")
+        if not self.api_key or not self.from_email:
+            return _permanent(
+                "missing_credentials", "Sendliberty credentials are not configured."
+            )
+
+        subject, text, html_body = _emergency_email_body(target)
+        body = json.dumps(
+            {
+                "from": self.from_email,
+                "to": target.recipient,
+                "subject": subject,
+                "text": text,
+                "html": html_body,
+            }
+        ).encode("utf-8")
+        request = Request(
+            "https://sendliberty.com/api/send",
+            data=body,
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=settings.SOS_HTTP_TIMEOUT_SECONDS) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            try:
+                payload = json.loads(exc.read().decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                payload = {}
+            message = payload.get("message") if isinstance(payload, dict) else None
+            detail = message or exc.reason
+            if exc.code in (400, 401, 403, 404, 413, 422):
+                return _permanent("provider_rejected", detail)
+            if exc.code == 429:
+                return ProviderResult(
+                    accepted=False,
+                    status=DeliveryStatus.FAILED,
+                    failure_code="provider_rate_limit",
+                    failure_reason=_sanitize(detail),
+                    transient=True,
+                    retry_after_seconds=_retry_after_seconds(exc),
+                )
+            return _transient("provider_unavailable", detail)
+        except TimeoutError:
+            return _transient("provider_unavailable", "The Sendliberty request timed out.")
+        except (URLError, ValueError, UnicodeDecodeError) as exc:
+            return _transient("provider_unavailable", exc)
+
+        if not isinstance(payload, dict) or payload.get("success") is not True:
+            message = (
+                payload.get("message")
+                if isinstance(payload, dict)
+                else "Sendliberty returned an invalid response."
+            )
+            return _transient(
+                "provider_error",
+                message or "Sendliberty did not confirm the email request.",
+            )
+        provider_id = payload.get("messageId")
+        if not provider_id:
+            return _transient(
+                "missing_provider_id",
+                "Sendliberty accepted the request without a message ID.",
+            )
+        return ProviderResult(
+            accepted=True,
+            provider_message_id=str(provider_id)[:255],
             status=DeliveryStatus.ACCEPTED,
         )
 
@@ -266,14 +463,27 @@ def provider_registry() -> dict[DeliveryChannel, DeliveryProvider]:
             template_id=settings.MSG91_TEMPLATE_ID,
         )
     else:
-        sms = MockSmsProvider()
+        sms = MisconfiguredProvider(
+            DeliveryChannel.SMS,
+            "unconfigured-sms",
+            "Live SMS delivery requires SOS_SMS_PROVIDER=msg91.",
+        )
     if settings.SOS_EMAIL_PROVIDER == "resend":
         email: DeliveryProvider = ResendEmailProvider(
             api_key=settings.RESEND_API_KEY,
             from_email=settings.RESEND_FROM_EMAIL,
         )
+    elif settings.SOS_EMAIL_PROVIDER == "sendliberty":
+        email = SendlibertyEmailProvider(
+            api_key=settings.SENDLIBERTY_API_KEY,
+            from_email=settings.SENDLIBERTY_FROM_EMAIL,
+        )
     else:
-        email = MockEmailProvider()
+        email = MisconfiguredProvider(
+            DeliveryChannel.EMAIL,
+            "unconfigured-email",
+            "Live email delivery requires SOS_EMAIL_PROVIDER=resend or sendliberty.",
+        )
     return {DeliveryChannel.SMS: sms, DeliveryChannel.EMAIL: email}
 
 

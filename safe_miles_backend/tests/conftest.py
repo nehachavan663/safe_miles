@@ -4,8 +4,29 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.database.connection import engine, get_db
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def safe_sos_delivery_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep every test on safe defaults regardless of local .env values."""
+    monkeypatch.setattr(settings, "SOS_DELIVERY_MODE", "disabled")
+    monkeypatch.setattr(settings, "SOS_EMAIL_PROVIDER", "resend")
+    monkeypatch.setattr(settings, "SOS_SMS_PROVIDER", "msg91")
+    monkeypatch.setattr(settings, "SOS_EMAIL_ENABLED", False)
+    monkeypatch.setattr(settings, "SOS_SMS_ENABLED", False)
+    monkeypatch.setattr(settings, "SOS_DELIVERY_RETRY_ENABLED", False)
+    monkeypatch.setattr(settings, "RESEND_API_KEY", None)
+    monkeypatch.setattr(settings, "RESEND_FROM_EMAIL", None)
+    monkeypatch.setattr(settings, "RESEND_WEBHOOK_SECRET", None)
+    monkeypatch.setattr(settings, "SENDLIBERTY_API_KEY", None)
+    monkeypatch.setattr(settings, "SENDLIBERTY_FROM_EMAIL", None)
+    monkeypatch.setattr(settings, "MSG91_AUTH_KEY", None)
+    monkeypatch.setattr(settings, "MSG91_SENDER_ID", None)
+    monkeypatch.setattr(settings, "MSG91_TEMPLATE_ID", None)
+    monkeypatch.setattr(settings, "SOS_DELIVERY_MAX_ATTEMPTS", 3)
 
 
 @pytest.fixture()

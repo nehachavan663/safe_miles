@@ -11,8 +11,11 @@ from pydantic import (
 )
 
 from app.models.enums import RideStatus
+from app.utils.coordinates import normalize_coordinate
+from app.utils.pricing import calculate_price_per_seat, calculate_total_price
 
 VEHICLE_TYPES = frozenset({"bike", "car", "auto", "taxi", "van", "bus", "other"})
+MAX_TOTAL_PRICE = Decimal("100000")
 
 
 def normalize_vehicle_make(value: str) -> str:
@@ -53,11 +56,27 @@ class RideCreate(BaseModel):
     destination_longitude: Decimal = Field(ge=-180, le=180)
     departure_time: datetime
     available_seats: int = Field(ge=1, le=8)
-    price_per_seat: Decimal = Field(ge=0, le=10000, decimal_places=2)
+    price_per_seat: Decimal | None = Field(
+        default=None, ge=0, le=10000, decimal_places=2
+    )
+    total_price: Decimal | None = Field(
+        default=None, ge=0, le=MAX_TOTAL_PRICE, decimal_places=2
+    )
     vehicle_make: str = Field(min_length=2, max_length=120)
     vehicle_type: str = Field(max_length=32)
     vehicle_plate: str | None = Field(default=None, max_length=30)
     women_only: bool = True
+
+    @field_validator(
+        "origin_latitude",
+        "origin_longitude",
+        "destination_latitude",
+        "destination_longitude",
+        mode="before",
+    )
+    @classmethod
+    def normalize_coordinates(cls, value: object | None) -> object | None:
+        return normalize_coordinate(value)
 
     @field_validator("origin_name", "destination_name")
     @classmethod
@@ -104,6 +123,30 @@ class RideCreate(BaseModel):
             raise ValueError("Origin and destination must be different.")
         return self
 
+    @model_validator(mode="after")
+    def normalize_pricing(self) -> "RideCreate":
+        if self.total_price is None and self.price_per_seat is None:
+            raise ValueError("Provide a total ride price or price per seat.")
+        if self.total_price is not None:
+            calculated_per_seat = calculate_price_per_seat(
+                self.total_price, self.available_seats
+            )
+            if self.price_per_seat is None:
+                self.price_per_seat = calculated_per_seat
+            elif self.price_per_seat != calculated_per_seat:
+                raise ValueError(
+                    "Price per seat must equal total price divided by available seats."
+                )
+        else:
+            assert self.price_per_seat is not None
+            self.total_price = calculate_total_price(
+                self.price_per_seat, self.available_seats
+            )
+        assert self.total_price is not None
+        if self.total_price > MAX_TOTAL_PRICE:
+            raise ValueError(f"Total price must be at most {MAX_TOTAL_PRICE}.")
+        return self
+
 
 class RideUpdate(BaseModel):
     origin_name: str | None = Field(default=None, min_length=2, max_length=255)
@@ -115,10 +158,24 @@ class RideUpdate(BaseModel):
     departure_time: datetime | None = None
     available_seats: int | None = Field(default=None, ge=1, le=8)
     price_per_seat: Decimal | None = Field(default=None, ge=0, le=10000, decimal_places=2)
+    total_price: Decimal | None = Field(
+        default=None, ge=0, le=MAX_TOTAL_PRICE, decimal_places=2
+    )
     vehicle_make: str | None = Field(default=None, max_length=120)
     vehicle_type: str | None = Field(default=None, max_length=32)
     vehicle_plate: str | None = Field(default=None, max_length=30)
     women_only: bool | None = None
+
+    @field_validator(
+        "origin_latitude",
+        "origin_longitude",
+        "destination_latitude",
+        "destination_longitude",
+        mode="before",
+    )
+    @classmethod
+    def normalize_coordinates(cls, value: object | None) -> object | None:
+        return normalize_coordinate(value)
 
     @field_validator("departure_time")
     @classmethod
@@ -187,6 +244,22 @@ class RideUpdate(BaseModel):
             raise ValueError("Origin and destination must be different.")
         return self
 
+    @model_validator(mode="after")
+    def validate_pricing(self) -> "RideUpdate":
+        if (
+            self.total_price is not None
+            and self.price_per_seat is not None
+            and self.available_seats is not None
+        ):
+            expected = calculate_price_per_seat(
+                self.total_price, self.available_seats
+            )
+            if self.price_per_seat != expected:
+                raise ValueError(
+                    "Price per seat must equal total price divided by available seats."
+                )
+        return self
+
 
 class RideRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -203,6 +276,7 @@ class RideRead(BaseModel):
     available_seats: int
     capacity_seats: int
     price_per_seat: Decimal
+    total_price: Decimal | None = None
     vehicle_make: str | None
     vehicle_type: str | None
     vehicle_plate: str | None

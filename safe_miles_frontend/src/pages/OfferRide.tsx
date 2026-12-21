@@ -30,9 +30,13 @@ import {
   updateRide,
 } from '../services/rides'
 import type { CreateRidePayload, Ride, SelectedLocation } from '../types'
-import { formatDateTime } from '../utils/format'
+import { formatCurrency, formatDateTime } from '../utils/format'
 import { isValidCoordinate } from '../utils/geo'
 import { toRideLocationName } from '../utils/location'
+import {
+  calculatePricePerSeat,
+  getRideTotalPrice,
+} from '../utils/pricing'
 import {
   VEHICLE_MAKE_OPTIONS,
   VEHICLE_TYPES,
@@ -45,7 +49,7 @@ interface OfferFormValues {
   destination: SelectedLocation | null
   departureTime: string
   availableSeats: string
-  pricePerSeat: string
+  totalPrice: string
   vehicleMake: string
   vehicleType: string
   vehiclePlate: string
@@ -111,7 +115,7 @@ function rideToFormValues(ride: Ride): OfferFormValues {
     ),
     departureTime: toDateTimeLocalValue(ride.departure_time),
     availableSeats: String(ride.capacity_seats ?? ride.available_seats),
-    pricePerSeat: String(ride.price_per_seat),
+    totalPrice: getRideTotalPrice(ride) ?? '0',
     vehicleMake: ride.vehicle_make ?? '',
     vehicleType: ride.vehicle_type ?? '',
     vehiclePlate: ride.vehicle_plate ?? '',
@@ -140,7 +144,7 @@ const initialValues: OfferFormValues = {
   destination: null,
   departureTime: '',
   availableSeats: '3',
-  pricePerSeat: '0',
+  totalPrice: '0',
   vehicleMake: '',
   vehicleType: '',
   vehiclePlate: '',
@@ -318,9 +322,16 @@ export default function OfferRide() {
       nextErrors.availableSeats = 'Choose between 1 and 8 seats.'
     }
 
-    const price = Number(values.pricePerSeat)
-    if (Number.isNaN(price) || price < 0) {
-      nextErrors.pricePerSeat = 'Enter a valid price of 0 or more.'
+    const totalPriceText = values.totalPrice.trim()
+    const totalPrice = Number(totalPriceText)
+    if (!totalPriceText) {
+      nextErrors.totalPrice = 'Enter the total ride price.'
+    } else if (!Number.isFinite(totalPrice) || totalPrice < 0) {
+      nextErrors.totalPrice = 'Enter a valid total ride price of 0 or more.'
+    } else if (totalPrice > 100000) {
+      nextErrors.totalPrice = 'Total ride price must be 100000 or less.'
+    } else if (Math.abs(totalPrice * 100 - Math.round(totalPrice * 100)) > 1e-8) {
+      nextErrors.totalPrice = 'Use up to 2 decimal places for the total price.'
     }
 
     const vehicleMake = normalizeVehicleMake(values.vehicleMake)
@@ -350,7 +361,7 @@ export default function OfferRide() {
         destination_longitude: values.destination.longitude,
         departure_time: new Date(values.departureTime).toISOString(),
         available_seats: seats,
-        price_per_seat: price,
+        total_price: Math.round(totalPrice * 100) / 100,
         vehicle_make: vehicleMake,
         vehicle_type: values.vehicleType,
         vehicle_plate: values.vehiclePlate.trim() || null,
@@ -505,6 +516,11 @@ export default function OfferRide() {
     }
   }
 
+  const calculatedPricePerSeat = calculatePricePerSeat(
+    values.totalPrice,
+    Number(values.availableSeats),
+  )
+
   return (
     <div>
       <div className="page-header page-header-row">
@@ -639,23 +655,34 @@ export default function OfferRide() {
 
             <div className="coordinate-grid">
               <div className="field">
-                <label className="field-label" htmlFor="price-per-seat">
-                  Price per seat (INR)
+                <label className="field-label" htmlFor="total-price">
+                  Total Ride Price (INR)
                 </label>
                 <input
-                  id="price-per-seat"
+                  id="total-price"
                   type="number"
                   min={0}
+                  max={100000}
                   step="0.01"
-                  className={`field-input${errors.pricePerSeat ? ' has-error' : ''}`.trim()}
-                  value={values.pricePerSeat}
+                  className={`field-input${errors.totalPrice ? ' has-error' : ''}`.trim()}
+                  value={values.totalPrice}
                   onChange={(event) =>
-                    setField('pricePerSeat', event.target.value)
+                    setField('totalPrice', event.target.value)
                   }
+                  aria-describedby="price-per-seat-preview"
                   disabled={isSubmitting}
                 />
-                {errors.pricePerSeat ? (
-                  <p className="field-error">{errors.pricePerSeat}</p>
+                <p className="field-hint" id="price-per-seat-preview">
+                  Price per seat:{' '}
+                  <strong>
+                    {calculatedPricePerSeat != null
+                      ? formatCurrency(calculatedPricePerSeat)
+                      : '—'}
+                  </strong>{' '}
+                  (total price ÷ available seats)
+                </p>
+                {errors.totalPrice ? (
+                  <p className="field-error">{errors.totalPrice}</p>
                 ) : null}
               </div>
               <div className="field">

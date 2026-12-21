@@ -106,6 +106,7 @@ export interface Ride {
   available_seats: number
   capacity_seats?: number
   price_per_seat: string
+  total_price?: string | null
   vehicle_make: string | null
   vehicle_type: string | null
   vehicle_plate: string | null
@@ -131,7 +132,8 @@ export interface CreateRidePayload {
   destination_longitude: number
   departure_time: string
   available_seats: number
-  price_per_seat: number
+  total_price?: number
+  price_per_seat?: number
   vehicle_make: string
   vehicle_type: string
   vehicle_plate?: string | null
@@ -219,6 +221,7 @@ export interface RideMatch {
   departure_time: string
   available_seats: number
   price_per_seat: string
+  total_price?: string | null
   vehicle_make: string | null
   vehicle_type: string | null
   vehicle_plate: string | null
@@ -269,6 +272,7 @@ export interface BookingRide {
   available_seats: number
   capacity_seats?: number
   price_per_seat: string
+  total_price?: string | null
   vehicle_make?: string | null
   vehicle_type?: string | null
   vehicle_plate?: string | null
@@ -338,6 +342,7 @@ export interface Trip {
   available_seats: number
   capacity_seats?: number
   price_per_seat: string
+  total_price?: string | null
   vehicle_make: string | null
   vehicle_type: string | null
   vehicle_plate: string | null
@@ -444,6 +449,17 @@ export interface EmergencyAlertPayload {
   longitude?: number | null
   accuracy?: number | null
   message?: string | null
+}
+
+export interface SosDeliveryConfig {
+  delivery_mode: SosDeliveryMode
+  email_provider: string
+  email_enabled: boolean
+  email_credentials_configured: boolean
+  email_delivery_ready: boolean
+  sms_enabled: boolean
+  sms_credentials_configured: boolean
+  sms_delivery_ready: boolean
 }
 
 export interface SosDeliveryRecord {

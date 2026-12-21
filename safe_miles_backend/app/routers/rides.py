@@ -13,6 +13,7 @@ from app.schemas.ride import RideCreate, RideList, RideRead, RideUpdate
 from app.services.driver_stats_service import DriverStats, get_driver_stats
 from app.services.matching_service import match_rides
 from app.services.ride_service import (
+    InvalidRidePricingError,
     InvalidRideSearchError,
     InvalidRideStateError,
     RideForbiddenError,
@@ -309,6 +310,11 @@ def update_ride_endpoint(
         ) from exc
     except InvalidRideStateError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except InvalidRidePricingError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
     return _ride_reads(db, [updated])[0]
 
 

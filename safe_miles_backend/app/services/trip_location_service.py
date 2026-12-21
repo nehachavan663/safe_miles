@@ -50,6 +50,9 @@ def create_location(
         user_id=user.id,
         latitude=Decimal(str(payload.latitude)),
         longitude=Decimal(str(payload.longitude)),
+        accuracy=(
+            Decimal(str(payload.accuracy)) if payload.accuracy is not None else None
+        ),
     )
     db.add(location)
     db.commit()

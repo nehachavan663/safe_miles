@@ -31,6 +31,7 @@ const safetyMocks = vi.hoisted(() => ({
   createEmergencyAlert: vi.fn(),
   fetchMyEmergencyAlerts: vi.fn(),
   fetchActiveEmergencyAlert: vi.fn(),
+  fetchEmergencyDeliveryConfig: vi.fn(),
   fetchEmergencyAlertDetail: vi.fn(),
   fetchEmergencyAlertDeliveries: vi.fn(),
   fetchEmergencyAlertLocation: vi.fn(),

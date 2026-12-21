@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -20,6 +20,7 @@ import {
   createEmergencyAlert,
   createTrustedContact,
   fetchActiveEmergencyAlert,
+  fetchEmergencyDeliveryConfig,
   fetchEmergencyAlertDeliveries,
   fetchEmergencyAlertLocation,
   fetchMyEmergencyAlerts,
@@ -31,6 +32,7 @@ import type {
   EmergencyAlert,
   EmergencyAlertDetail,
   EmergencyAlertResponse,
+  SosDeliveryConfig,
   SosDeliveryRecord,
   SosDeliveryStatus,
   SosLocationInfo,
@@ -38,6 +40,7 @@ import type {
   TrustedContact,
 } from '../types'
 import { formatDateTime } from '../utils/format'
+import { normalizeAccuracy, normalizeCoordinate } from '../utils/geo'
 import { GPS_CONFIG } from '../utils/gpsConfig'
 import {
   normalizeFullName,
@@ -63,9 +66,11 @@ function readCurrentPosition(): Promise<SosPosition> {
     navigator.geolocation.getCurrentPosition(
       (position) => {
         resolve({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          accuracy: position.coords.accuracy ?? null,
+          latitude: normalizeCoordinate(position.coords.latitude),
+          longitude: normalizeCoordinate(position.coords.longitude),
+          accuracy: Number.isFinite(position.coords.accuracy)
+            ? normalizeAccuracy(position.coords.accuracy)
+            : null,
           capturedAt: new Date(
             position.timestamp || Date.now(),
           ).toISOString(),
@@ -100,9 +105,36 @@ function deliveryTone(status: SosDeliveryStatus): string {
   return 'badge-neutral'
 }
 
-function modeNotice(mode: EmergencyAlertResponse['delivery_mode']): string {
+function modeNotice(
+  mode: EmergencyAlertResponse['delivery_mode'],
+  config?: SosDeliveryConfig | null,
+): string {
   if (mode === 'live') {
-    return 'Live delivery is configured for trusted contacts. Use this only during a real emergency.'
+    if (config && config.delivery_mode === 'live') {
+      const providerLabel =
+        config.email_provider === 'sendliberty'
+          ? 'Sendliberty'
+          : config.email_provider === 'resend'
+            ? 'Resend'
+            : null
+      if (!providerLabel) {
+        return 'Live mode is enabled, but email delivery requires SOS_EMAIL_PROVIDER=sendliberty or resend on the server.'
+      }
+      if (!config.email_enabled) {
+        return 'Live mode is enabled, but email delivery is turned off on the server (SOS_EMAIL_ENABLED=false).'
+      }
+      if (!config.email_credentials_configured) {
+        return `Live email delivery is turned on, but ${providerLabel} credentials are missing on the server.`
+      }
+      if (!config.email_delivery_ready) {
+        return `Live email delivery via ${providerLabel} is not ready on the server. Check the provider settings.`
+      }
+      const smsNotice = config.sms_enabled
+        ? 'SMS delivery is also enabled.'
+        : 'SMS delivery is disabled; only email notifications are sent.'
+      return `Live email delivery via ${providerLabel} is configured and enabled for trusted contacts. ${smsNotice} Use this only during a real emergency.`
+    }
+    return 'Live delivery mode is enabled. Email delivery configuration could not be verified.'
   }
   if (mode === 'mock') {
     return 'Simulation only. Mock providers record messages locally; no real SMS or email is sent.'
@@ -111,6 +143,116 @@ function modeNotice(mode: EmergencyAlertResponse['delivery_mode']): string {
     return 'Sandbox providers may accept messages without real-world delivery. Do not rely on them alone.'
   }
   return 'External delivery is disabled on this server. The alert is recorded in the app only.'
+}
+
+function contactHasValidEmail(contact: TrustedContact): boolean {
+  const email = contact.email?.trim()
+  return Boolean(email && validateEmail(email) === undefined)
+}
+
+interface DeliveryOutcome {
+  variant: 'success' | 'error' | 'info'
+  title: string
+  message: string
+  toast: string
+  toastVariant: 'success' | 'error' | 'info'
+}
+
+function failureSummary(deliveries: SosDeliveryRecord[]): string {
+  const failures = deliveries.filter((delivery) =>
+    ['failed', 'undeliverable', 'cancelled'].includes(delivery.status),
+  )
+  return failures
+    .map((delivery) => {
+      const reason =
+        delivery.failure_reason ??
+        delivery.failure_code ??
+        'the provider did not accept the delivery'
+      return `${delivery.contact_name ?? delivery.channel}: ${reason}`
+    })
+    .join('; ')
+}
+
+function describeDeliveryOutcome(
+  response: EmergencyAlertResponse,
+  validEmailContacts: number,
+): DeliveryOutcome {
+  const deliveries = response.deliveries
+  const confirmed = deliveries.filter(
+    (delivery) => delivery.status === 'delivered',
+  ).length
+  const accepted = deliveries.filter((delivery) =>
+    ['accepted', 'sent', 'delivered'].includes(delivery.status),
+  ).length
+  const failures = failureSummary(deliveries)
+
+  switch (response.external_delivery) {
+    case 'delivered':
+      return {
+        variant: 'success',
+        title: 'Emergency email delivery confirmed',
+        message: `The email provider confirmed delivery for ${confirmed || accepted} trusted contact(s).`,
+        toast: 'Emergency email delivery confirmed.',
+        toastVariant: 'success',
+      }
+    case 'accepted':
+      return {
+        variant: 'success',
+        title: 'SOS alert saved; email accepted by the provider',
+        message: `The email provider accepted ${accepted} delivery attempt(s). Delivery is not yet confirmed.`,
+        toast: 'SOS alert saved. The email provider accepted the alert.',
+        toastVariant: 'success',
+      }
+    case 'partial':
+      return {
+        variant: 'error',
+        title: 'SOS alert saved; some email deliveries failed',
+        message: `${accepted} delivery attempt(s) were accepted, but some failed. ${
+          failures || 'Check the delivery list for details.'
+        }`,
+        toast: 'SOS alert saved, but some email deliveries failed.',
+        toastVariant: 'error',
+      }
+    case 'failed':
+      return {
+        variant: 'error',
+        title: 'SOS alert saved, but email delivery failed',
+        message: `The emergency alert record was preserved. ${
+          failures || 'The email provider rejected the delivery.'
+        }`,
+        toast: 'SOS alert saved, but email delivery failed.',
+        toastVariant: 'error',
+      }
+    case 'queued':
+      return {
+        variant: 'info',
+        title: 'SOS alert saved; email delivery queued',
+        message:
+          'Email delivery is queued or retrying and is not yet confirmed. Refresh the alert status for updates.',
+        toast: 'SOS alert saved. Email delivery is queued.',
+        toastVariant: 'info',
+      }
+    case 'unavailable':
+      return {
+        variant: validEmailContacts > 0 ? 'error' : 'info',
+        title: 'SOS alert saved; no email was sent',
+        message:
+          validEmailContacts > 0
+            ? 'The alert was saved, but no email delivery was attempted. Check server email settings, then retry or contact your trusted contacts directly.'
+            : 'The alert was saved, but no trusted contact has a valid email address, so no email was sent.',
+        toast: 'SOS alert saved, but no email delivery was attempted.',
+        toastVariant: validEmailContacts > 0 ? 'error' : 'info',
+      }
+    default:
+      return {
+        variant: 'info',
+        title: 'SOS alert saved in the app only',
+        message:
+          'External delivery is disabled on this server. The alert is recorded in the app only.',
+        toast: 'SOS alert recorded in the app only.',
+        toastVariant: 'info',
+      }
+  }
 }
 
 export default function SosEmergency() {
@@ -142,10 +284,18 @@ export default function SosEmergency() {
   const [contactEmail, setContactEmail] = useState('')
   const [contactError, setContactError] = useState('')
   const [addingContact, setAddingContact] = useState(false)
+  const [deliveryConfig, setDeliveryConfig] = useState<SosDeliveryConfig | null>(
+    null,
+  )
+  const sendingRef = useRef(false)
 
   const activeTrips = useMemo(
     () => trips.filter((trip) => trip.status === 'in_progress'),
     [trips],
+  )
+  const emailContacts = useMemo(
+    () => contacts.filter(contactHasValidEmail),
+    [contacts],
   )
 
   const loadActiveAlert = useCallback(async () => {
@@ -168,11 +318,12 @@ export default function SosEmergency() {
 
   useEffect(() => {
     void Promise.resolve().then(async () => {
-      const [contactsResult, tripsResult, historyResult] =
+      const [contactsResult, tripsResult, historyResult, configResult] =
         await Promise.allSettled([
           fetchTrustedContacts(),
           fetchTrips(),
           fetchMyEmergencyAlerts(),
+          fetchEmergencyDeliveryConfig(),
         ])
       if (contactsResult.status === 'fulfilled') {
         setContacts(contactsResult.value)
@@ -186,6 +337,9 @@ export default function SosEmergency() {
       }
       if (historyResult.status === 'fulfilled') {
         setHistory(historyResult.value)
+      }
+      if (configResult.status === 'fulfilled') {
+        setDeliveryConfig(configResult.value)
       }
       await loadActiveAlert()
     })
@@ -294,21 +448,32 @@ export default function SosEmergency() {
   }
 
   async function handleSend() {
-    if (sending) return
+    if (sending || sendingRef.current) return
+    sendingRef.current = true
     setSending(true)
     setError('')
     try {
       const response = await createEmergencyAlert({
         ride_id: rideId || null,
-        latitude: position?.latitude ?? null,
-        longitude: position?.longitude ?? null,
-        accuracy: position?.accuracy ?? null,
+        latitude:
+          position?.latitude == null
+            ? null
+            : normalizeCoordinate(position.latitude),
+        longitude:
+          position?.longitude == null
+            ? null
+            : normalizeCoordinate(position.longitude),
+        accuracy:
+          position?.accuracy == null
+            ? null
+            : normalizeAccuracy(position.accuracy),
         message: message.trim() || null,
       })
       setLastResponse(response)
       setConfirming(false)
       setMessage('')
-      notify('SOS alert sent.', 'success')
+      const outcome = describeDeliveryOutcome(response, emailContacts.length)
+      notify(outcome.toast, outcome.toastVariant)
       await Promise.all([loadActiveAlert(), loadHistory()])
     } catch (sendError) {
       const text = getApiErrorMessage(sendError, 'We could not send your SOS alert.')
@@ -316,6 +481,7 @@ export default function SosEmergency() {
       notify(text, 'error')
       await Promise.all([loadActiveAlert(), loadHistory()])
     } finally {
+      sendingRef.current = false
       setSending(false)
     }
   }
@@ -371,7 +537,14 @@ export default function SosEmergency() {
   const visibleDeliveries: SosDeliveryRecord[] =
     lastResponse?.deliveries ?? activeAlert?.deliveries ?? []
   const visibleLocation: SosLocationInfo | null = activeAlert?.location ?? null
-  const noticeMode = lastResponse?.delivery_mode ?? activeAlert?.delivery_mode ?? 'disabled'
+  const noticeMode =
+    deliveryConfig?.delivery_mode ??
+    lastResponse?.delivery_mode ??
+    activeAlert?.delivery_mode ??
+    'disabled'
+  const lastOutcome = lastResponse
+    ? describeDeliveryOutcome(lastResponse, emailContacts.length)
+    : null
   const excludedHistoryIds = new Set(
     [activeAlert?.alert.id, lastResponse?.alert.id].filter(
       (id): id is string => Boolean(id),
@@ -418,7 +591,7 @@ export default function SosEmergency() {
           </div>
           <div className="form-stack u-mt-5">
             <Alert variant="info">
-              {modeNotice(activeAlert.delivery_mode)}
+              {modeNotice(activeAlert.delivery_mode, deliveryConfig)}
             </Alert>
             <p className="sos-alert-message">
               {activeAlert.alert.message ?? 'No message provided'}
@@ -456,6 +629,9 @@ export default function SosEmergency() {
                       <p className="field-hint">
                         {delivery.channel.toUpperCase()} · {delivery.recipient}
                       </p>
+                      {delivery.failure_reason ? (
+                        <p className="field-hint">{delivery.failure_reason}</p>
+                      ) : null}
                     </div>
                     <span className={`badge ${deliveryTone(delivery.status)}`}>
                       {deliveryLabel(delivery.status)}
@@ -517,13 +693,23 @@ export default function SosEmergency() {
                   <div>
                     <strong>
                       {contacts.length} trusted contact
-                      {contacts.length === 1 ? '' : 's'}
+                      {contacts.length === 1 ? '' : 's'} · {emailContacts.length}{' '}
+                      with a valid email
                     </strong>
                     <p className="field-hint">
                       {contacts.length > 0
                         ? contacts.map((contact) => contact.name).join(', ')
                         : 'Add contacts before you need them.'}
                     </p>
+                    {contacts.length > emailContacts.length ? (
+                      <p className="field-hint">
+                        {contacts.length - emailContacts.length} contact
+                        {contacts.length - emailContacts.length === 1
+                          ? ' has'
+                          : 's have'}{' '}
+                        no valid email address and will not receive an email.
+                      </p>
+                    ) : null}
                   </div>
                 </div>
                 <div className="u-flex u-flex-wrap u-gap-2">
@@ -644,13 +830,18 @@ export default function SosEmergency() {
             </span>
           </div>
           <div className="form-stack u-mt-5">
-            <Alert variant="success">
-              Alert saved. {lastResponse.in_app_notifications_created} in-app
-              notification(s) created. External delivery:{' '}
-              {lastResponse.external_delivery}. Mode:{' '}
+            <Alert
+              variant={lastOutcome?.variant ?? 'info'}
+              title={lastOutcome?.title}
+            >
+              {lastOutcome?.message}{' '}
+              {lastResponse.in_app_notifications_created} in-app notification(s)
+              created. External delivery: {lastResponse.external_delivery}. Mode:{' '}
               {lastResponse.delivery_mode}.
             </Alert>
-            <Alert variant="info">{modeNotice(lastResponse.delivery_mode)}</Alert>
+            <Alert variant="info">
+              {modeNotice(lastResponse.delivery_mode, deliveryConfig)}
+            </Alert>
             <div className="sos-detail-grid">
               <div>
                 <span className="field-label">Location</span>
@@ -677,6 +868,9 @@ export default function SosEmergency() {
                       <p className="field-hint">
                         {delivery.channel.toUpperCase()} · {delivery.recipient}
                       </p>
+                      {delivery.failure_reason ? (
+                        <p className="field-hint">{delivery.failure_reason}</p>
+                      ) : null}
                     </div>
                     <span className={`badge ${deliveryTone(delivery.status)}`}>
                       {deliveryLabel(delivery.status)}
@@ -755,9 +949,16 @@ export default function SosEmergency() {
             </div>
             <div className="modal-ride-summary">
               <p>
-                <PhoneIcon width={14} height={14} /> {contacts.length} trusted
-                contact(s) will be alerted.
+                <PhoneIcon width={14} height={14} /> {emailContacts.length}{' '}
+                trusted contact(s) with a valid email address will be alerted by
+                email.
               </p>
+              {contacts.length > emailContacts.length ? (
+                <p className="field-hint">
+                  {contacts.length - emailContacts.length} contact(s) have no
+                  valid email address and will not be emailed.
+                </p>
+              ) : null}
               <p>
                 <MapPinIcon width={14} height={14} />{' '}
                 {position
@@ -765,8 +966,12 @@ export default function SosEmergency() {
                   : 'No location attached'}
               </p>
               <p>
+                <strong>Emergency message:</strong>{' '}
+                {message.trim() || 'No message provided'}
+              </p>
+              <p>
                 <ShieldIcon width={14} height={14} />{' '}
-                {modeNotice(noticeMode)}
+                {modeNotice(noticeMode, deliveryConfig)}
               </p>
             </div>
             <div className="modal-actions">

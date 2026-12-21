@@ -2411,9 +2411,19 @@ textarea.field-input {
 }
 
 .ride-price {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.15rem 0.5rem;
   color: var(--primary);
   font-size: var(--text-base);
   font-weight: 700;
+}
+
+.ride-price-total {
+  color: var(--text);
+  font-size: var(--text-sm);
 }
 
 .ride-price small {

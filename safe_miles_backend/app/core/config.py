@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -51,7 +52,7 @@ class Settings(BaseSettings):
 
     SOS_DELIVERY_MODE: Literal["disabled", "mock", "sandbox", "live"] = "disabled"
     SOS_SMS_PROVIDER: Literal["msg91", "mock"] = "msg91"
-    SOS_EMAIL_PROVIDER: Literal["resend", "mock"] = "resend"
+    SOS_EMAIL_PROVIDER: Literal["resend", "sendliberty", "mock"] = "resend"
     SOS_SMS_ENABLED: bool = False
     SOS_EMAIL_ENABLED: bool = False
     SOS_HTTP_TIMEOUT_SECONDS: float = 5.0
@@ -63,8 +64,14 @@ class Settings(BaseSettings):
     MSG91_TEMPLATE_ID: str | None = None
 
     RESEND_API_KEY: str | None = None
-    RESEND_FROM_EMAIL: str | None = None
+    RESEND_FROM_EMAIL: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("RESEND_FROM_EMAIL", "SOS_FROM_EMAIL"),
+    )
     RESEND_WEBHOOK_SECRET: str | None = None
+
+    SENDLIBERTY_API_KEY: str | None = None
+    SENDLIBERTY_FROM_EMAIL: str | None = None
 
     EMERGENCY_PORTAL_BASE_URL: str = "http://localhost:5173"
     EMERGENCY_TOKEN_EXPIRE_HOURS: int = 1

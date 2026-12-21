@@ -95,8 +95,16 @@ export function RideCard({
           {ride.available_seats === 1 ? 'seat' : 'seats'} available
         </span>
         <span className="ride-price">
-          {formatCurrency(ride.price_per_seat)}
-          <small> / seat</small>
+          {ride.total_price != null ? (
+            <span className="ride-price-total">
+              {formatCurrency(ride.total_price)}
+              <small> total</small>
+            </span>
+          ) : null}
+          <span>
+            {formatCurrency(ride.price_per_seat)}
+            <small> / seat</small>
+          </span>
         </span>
       </div>
 

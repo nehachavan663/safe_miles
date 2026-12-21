@@ -44,9 +44,21 @@ vi.mock('../services/bookings', () => dashboardMocks)
 vi.mock('../services/notifications', () => dashboardMocks)
 vi.mock('../services/rides', () => rideMocks)
 
+async function acknowledgeWomenOnlyTravel(
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  await user.click(
+    screen.getByRole('checkbox', {
+      name: /i understand and acknowledge that safe miles is intended for women-only travel/i,
+    }),
+  )
+  await user.click(screen.getByRole('button', { name: /continue to login/i }))
+}
+
 describe('authentication flows', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    window.sessionStorage.clear()
     window.history.pushState({}, '', '/')
     authMocks.fetchCurrentUser.mockRejectedValue(new Error('Not authenticated'))
     authMocks.loginAccount.mockResolvedValue(testUser)
@@ -88,10 +100,15 @@ describe('authentication flows', () => {
       accept_terms: true,
     })
 
+    await screen.findByRole('heading', {
+      name: 'Safe Miles – Women-Only Travel',
+    })
+    expect(window.location.pathname).toBe('/login')
+
+    await acknowledgeWomenOnlyTravel(user)
     expect(
       await screen.findByText(/your account has been created/i),
     ).toBeInTheDocument()
-    expect(window.location.pathname).toBe('/login')
   })
 
   it('logs in and redirects to the protected dashboard', async () => {
@@ -99,6 +116,10 @@ describe('authentication flows', () => {
     window.history.pushState({}, '', '/login')
     render(<App />)
 
+    await screen.findByRole('heading', {
+      name: 'Safe Miles – Women-Only Travel',
+    })
+    await acknowledgeWomenOnlyTravel(user)
     await screen.findByRole('heading', { name: /^sign in$/i })
 
     await user.type(screen.getByLabelText('Email address'), 'Aarohi@Example.com')
@@ -119,12 +140,17 @@ describe('authentication flows', () => {
   })
 
   it('redirects unauthenticated users away from protected routes', async () => {
+    const user = userEvent.setup()
     window.history.pushState({}, '', '/dashboard')
     render(<App />)
 
-    await screen.findByRole('heading', { name: /^sign in$/i })
+    await screen.findByRole('heading', {
+      name: 'Safe Miles – Women-Only Travel',
+    })
 
     expect(window.location.pathname).toBe('/login')
+    await acknowledgeWomenOnlyTravel(user)
+    await screen.findByRole('heading', { name: /^sign in$/i })
     expect(
       screen.getByText(/please sign in to continue to your dashboard/i),
     ).toBeInTheDocument()
@@ -163,8 +189,12 @@ describe('authentication flows', () => {
     await waitFor(() =>
       expect(authMocks.logoutAccount).toHaveBeenCalledTimes(1),
     )
-    await screen.findByRole('heading', { name: /^sign in$/i })
+    await screen.findByRole('heading', {
+      name: 'Safe Miles – Women-Only Travel',
+    })
     expect(window.location.pathname).toBe('/login')
+    await acknowledgeWomenOnlyTravel(user)
+    await screen.findByRole('heading', { name: /^sign in$/i })
   })
 
   it('renders profile data supplied by the API without a gender field', async () => {

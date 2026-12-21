@@ -1,6 +1,9 @@
 const EARTH_RADIUS_KM = 6371.0088
 const DIRECTION_STEP_DEGREES = 45
 
+export const COORDINATE_DECIMAL_PLACES = 6
+export const ACCURACY_DECIMAL_PLACES = 2
+
 const DIRECTION_LABELS = [
   { label: 'North', abbreviation: 'N' },
   { label: 'North-east', abbreviation: 'NE' },
@@ -30,6 +33,19 @@ function toRadians(value: number): number {
 
 function toDegrees(value: number): number {
   return (value * 180) / Math.PI
+}
+
+export function normalizeCoordinate(
+  value: number,
+  decimalPlaces = COORDINATE_DECIMAL_PLACES,
+): number {
+  if (!Number.isFinite(value)) return value
+  const rounded = Number(value.toFixed(decimalPlaces))
+  return Object.is(rounded, -0) ? 0 : rounded
+}
+
+export function normalizeAccuracy(value: number): number {
+  return normalizeCoordinate(value, ACCURACY_DECIMAL_PLACES)
 }
 
 export function isValidCoordinate(coordinate: Coordinate): boolean {

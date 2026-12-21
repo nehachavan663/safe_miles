@@ -29,7 +29,7 @@ The alert is still saved and in-app notifications are still created.
 | --- | --- | --- |
 | `SOS_DELIVERY_MODE` | `disabled` | `disabled`, `mock`, `sandbox` or `live` |
 | `SOS_SMS_PROVIDER` | `msg91` | SMS provider key |
-| `SOS_EMAIL_PROVIDER` | `resend` | Email provider key |
+| `SOS_EMAIL_PROVIDER` | `resend` | `resend`, `sendliberty` or `mock`; live email requires `resend` or `sendliberty` |
 | `SOS_SMS_ENABLED` | `false` | Enable SMS channel in live mode |
 | `SOS_EMAIL_ENABLED` | `false` | Enable email channel in live mode |
 | `SOS_HTTP_TIMEOUT_SECONDS` | `5` | Provider HTTP timeout |
@@ -39,8 +39,10 @@ The alert is still saved and in-app notifications are still created.
 | `MSG91_SENDER_ID` | unset | MSG91 sender ID |
 | `MSG91_TEMPLATE_ID` | unset | MSG91 template ID |
 | `RESEND_API_KEY` | unset | Resend API key |
-| `RESEND_FROM_EMAIL` | unset | Verified Resend sender |
+| `RESEND_FROM_EMAIL` | unset | Verified Resend sender (`SOS_FROM_EMAIL` is accepted as an alias) |
 | `RESEND_WEBHOOK_SECRET` | unset | Resend/Svix webhook secret |
+| `SENDLIBERTY_API_KEY` | unset | Sendliberty API key (server-side only) |
+| `SENDLIBERTY_FROM_EMAIL` | unset | Connected Gmail sender for Sendliberty (optionally `"Display Name <email>"`) |
 | `EMERGENCY_PORTAL_BASE_URL` | `http://localhost:5173` | Frontend origin for emergency links |
 | `EMERGENCY_TOKEN_EXPIRE_HOURS` | `1` | Trusted-contact link lifetime |
 | `SOS_WEBHOOK_SECRET` | unset | Optional shared webhook secret |
@@ -64,19 +66,64 @@ The alert is still saved and in-app notifications are still created.
 The UI states that mock delivery is simulation only. Never describe a mock
 delivery as a real-world delivery.
 
+## Live mode with Sendliberty (email only)
+
+Sendliberty sends through a connected Gmail/Google Workspace account. Use the
+official API reference at <https://sendliberty.com/docs/send> and the machine
+readable spec at <https://sendliberty.com/llms.txt>.
+
+Verified provider contract:
+
+- Endpoint: `POST https://sendliberty.com/api/send`
+- Authentication: `Authorization: Bearer <SENDLIBERTY_API_KEY>` (the API also
+  accepts `X-API-Key`, but this app uses the Bearer header)
+- Content type: `application/json`
+- Request fields used: `from`, `to` (single recipient per SOS delivery record),
+  `subject`, `text`, `html`
+- Success response: HTTP 200 with `success: true` and a `messageId`. Safe Miles
+  records the delivery as `accepted` until provider/webhook confirmation; it
+  never describes `accepted` as delivered to a human.
+- Errors: `400`, `401`, `403`, `404`, `413`, `422` are permanent rejections;
+  `429` is retryable rate limiting; `5xx`, timeouts and malformed/unconfirmed
+  responses are retryable provider failures.
+
+```dotenv
+SOS_DELIVERY_MODE=live
+SOS_EMAIL_PROVIDER=sendliberty
+SOS_EMAIL_ENABLED=true
+SOS_SMS_ENABLED=false
+
+SENDLIBERTY_API_KEY=...
+SENDLIBERTY_FROM_EMAIL="Safe Miles <sender@gmail.com>"
+
+EMERGENCY_PORTAL_BASE_URL=https://app.example.com
+```
+
+Setup checklist:
+
+- Connect and verify the Gmail/Workspace sender in the Sendliberty dashboard.
+- Create a scoped API key and store it only in server environment variables.
+- Set `SENDLIBERTY_FROM_EMAIL` to the connected sender address (or display-name
+  format accepted by Sendliberty).
+- Keep `SOS_SMS_ENABLED=false` for email-only SOS delivery.
+- Send one controlled test to a consenting test recipient before going live.
+- Confirm the API returned a `messageId` and that the test email arrived.
+
+Each eligible trusted contact gets a separate delivery record and API request.
+SMS and WhatsApp are not used when `SOS_SMS_ENABLED=false`.
+
 ## Live mode with MSG91 and Resend
 
 ```dotenv
 SOS_DELIVERY_MODE=live
-SOS_SMS_ENABLED=true
+SOS_EMAIL_PROVIDER=resend
+SOS_SMS_PROVIDER=msg91
+SOS_SMS_ENABLED=false
 SOS_EMAIL_ENABLED=true
-
-MSG91_AUTH_KEY=...
-MSG91_SENDER_ID=...
-MSG91_TEMPLATE_ID=...
 
 RESEND_API_KEY=...
 RESEND_FROM_EMAIL=safety@example.com
+# SOS_FROM_EMAIL=safety@example.com is accepted as an alias.
 RESEND_WEBHOOK_SECRET=...
 
 EMERGENCY_PORTAL_BASE_URL=https://app.example.com
@@ -85,10 +132,10 @@ SOS_DELIVERY_RETRY_ENABLED=true
 
 Checklist before enabling live mode:
 
-- Provider credentials are set in the server environment only.
+- Provider credentials (Sendliberty or Resend) are set in the server environment only.
 - `EMERGENCY_PORTAL_BASE_URL` points to the public HTTPS frontend.
-- `RESEND_WEBHOOK_SECRET` is configured and the Resend webhook points to
-  `/api/v1/emergency-delivery/webhooks/resend`.
+- If Resend is used, `RESEND_WEBHOOK_SECRET` is configured and the Resend
+  webhook points to `/api/v1/emergency-delivery/webhooks/resend`.
 - Provider sender/template IDs are approved for emergency messaging.
 - The trusted-contact phone numbers are in the provider's expected format.
 - Rate limits, retry limits and token expiry are reviewed.

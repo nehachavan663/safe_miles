@@ -28,6 +28,7 @@ const safetyMocks = vi.hoisted(() => ({
   shareTripLocation: vi.fn(),
   createEmergencyAlert: vi.fn(),
   fetchMyEmergencyAlerts: vi.fn(),
+  fetchEmergencyDeliveryConfig: vi.fn(),
   resolveEmergencyAlert: vi.fn(),
   createSafetyReport: vi.fn(),
   fetchMySafetyReports: vi.fn(),
@@ -292,20 +293,25 @@ describe('Phase 2: GPS tracking hook & panel', () => {
     act(() => {
       successCallback({
         coords: {
-          latitude: 12.9716,
-          longitude: 77.5946,
-          accuracy: 10,
+          latitude: 12.9716123456,
+          longitude: 77.5946987654,
+          accuracy: 10.126789,
           altitude: null,
           altitudeAccuracy: null,
           heading: null,
           speed: null,
         },
-        timestamp: Date.now(),
+        timestamp: 1764411000000,
       } as GeolocationPosition)
     })
 
     expect(result.current.status).toBe('active')
-    expect(onPosition).toHaveBeenCalled()
+    expect(onPosition).toHaveBeenCalledWith({
+      latitude: 12.971612,
+      longitude: 77.594699,
+      accuracy: 10.13,
+      timestamp: 1764411000000,
+    })
 
     // Unmount clears the watcher
     unmount()

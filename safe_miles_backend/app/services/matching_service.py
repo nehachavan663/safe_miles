@@ -225,6 +225,7 @@ def _build_match(
         departure_time=ride.departure_time,
         available_seats=available_seats,
         price_per_seat=ride.price_per_seat,
+        total_price=ride.total_price,
         vehicle_make=ride.vehicle_make,
         vehicle_type=ride.vehicle_type,
         vehicle_plate=ride.vehicle_plate,

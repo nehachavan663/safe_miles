@@ -16,6 +16,7 @@ from app.models.user import User
 from app.schemas.ride import RideCreate, RideUpdate
 from app.services.notification_service import notify_many
 from app.services.seat_service import committed_seat_total
+from app.utils.pricing import calculate_price_per_seat, calculate_total_price
 
 
 class RideServiceError(Exception):
@@ -39,6 +40,10 @@ class RideProtectedError(RideServiceError):
 
 
 class InvalidRideSearchError(RideServiceError):
+    pass
+
+
+class InvalidRidePricingError(RideServiceError):
     pass
 
 
@@ -83,6 +88,7 @@ def get_ride(db: Session, ride_id: uuid.UUID) -> Ride:
 
 
 def create_ride(db: Session, driver: User, payload: RideCreate) -> Ride:
+    assert payload.price_per_seat is not None
     ride = Ride(
         driver_id=driver.id,
         origin_name=payload.origin_name,
@@ -95,6 +101,7 @@ def create_ride(db: Session, driver: User, payload: RideCreate) -> Ride:
         available_seats=payload.available_seats,
         capacity_seats=payload.available_seats,
         price_per_seat=payload.price_per_seat,
+        total_price=payload.total_price,
         vehicle_make=payload.vehicle_make,
         vehicle_type=payload.vehicle_type,
         vehicle_plate=payload.vehicle_plate,
@@ -364,6 +371,29 @@ def update_ride(db: Session, ride: Ride, driver: User, payload: RideUpdate) -> R
     committed_seats = committed_seat_total(db, locked.id)
     if proposed_capacity < committed_seats:
         raise InvalidRideStateError("Total seats cannot be lower than the seats already booked.")
+
+    changes = payload.model_dump(exclude_unset=True)
+    total_price = changes.pop("total_price", None)
+    price_per_seat = changes.pop("price_per_seat", None)
+
+    if total_price is not None:
+        calculated_per_seat = calculate_price_per_seat(total_price, proposed_capacity)
+        if price_per_seat is not None and price_per_seat != calculated_per_seat:
+            raise InvalidRidePricingError(
+                "Price per seat must equal total price divided by available seats."
+            )
+        locked.total_price = total_price
+        locked.price_per_seat = calculated_per_seat
+    elif price_per_seat is not None:
+        locked.price_per_seat = price_per_seat
+        locked.total_price = calculate_total_price(price_per_seat, proposed_capacity)
+    elif (
+        proposed_capacity != locked.capacity_seats
+        and locked.total_price is not None
+    ):
+        locked.price_per_seat = calculate_price_per_seat(
+            locked.total_price, proposed_capacity
+        )
 
     for field, value in changes.items():
         if field == "available_seats":

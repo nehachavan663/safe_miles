@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { normalizeAccuracy, normalizeCoordinate } from '../utils/geo'
 import { GPS_CONFIG } from '../utils/gpsConfig'
 
 /** Haversine great-circle distance in metres between two lat/lng pairs. */
@@ -110,7 +111,11 @@ export function useGpsTracking({
 
     const id = navigator.geolocation.watchPosition(
       (pos) => {
-        const { latitude, longitude, accuracy } = pos.coords
+        const latitude = normalizeCoordinate(pos.coords.latitude)
+        const longitude = normalizeCoordinate(pos.coords.longitude)
+        const accuracy = Number.isFinite(pos.coords.accuracy)
+          ? normalizeAccuracy(pos.coords.accuracy)
+          : null
         const now = pos.timestamp
 
         const incoming: GpsPosition = {

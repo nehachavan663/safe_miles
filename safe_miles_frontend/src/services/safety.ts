@@ -1,3 +1,7 @@
+import {
+  normalizeAccuracy,
+  normalizeCoordinate,
+} from '../utils/geo'
 import { api } from './api'
 import type {
   AdminEmergencyAlertRead,
@@ -9,6 +13,7 @@ import type {
   EmergencyAlertResponse,
   EmergencyAlertStatus,
   LatestTripLocations,
+  SosDeliveryConfig,
   SosDeliveryRecord,
   SosLocationInfo,
   SafetyReport,
@@ -61,6 +66,12 @@ export async function fetchLatestTripLocations(
   return response.data
 }
 
+function normalizeOptionalAccuracy(accuracy: number | null | undefined) {
+  return accuracy != null && Number.isFinite(accuracy)
+    ? normalizeAccuracy(accuracy)
+    : accuracy
+}
+
 export async function shareTripLocation(
   rideId: string,
   latitude: number,
@@ -68,9 +79,11 @@ export async function shareTripLocation(
   accuracy?: number | null,
 ): Promise<TripLocation> {
   const response = await api.post<TripLocation>(`/trips/${rideId}/locations`, {
-    latitude,
-    longitude,
-    ...(accuracy != null ? { accuracy } : {}),
+    latitude: normalizeCoordinate(latitude),
+    longitude: normalizeCoordinate(longitude),
+    ...(accuracy != null
+      ? { accuracy: normalizeOptionalAccuracy(accuracy) }
+      : {}),
   })
   return response.data
 }
@@ -78,10 +91,21 @@ export async function shareTripLocation(
 export async function createEmergencyAlert(
   payload: EmergencyAlertPayload,
 ): Promise<EmergencyAlertResponse> {
-  const response = await api.post<EmergencyAlertResponse>(
-    '/emergency-alerts',
-    payload,
-  )
+  const response = await api.post<EmergencyAlertResponse>('/emergency-alerts', {
+    ...payload,
+    latitude:
+      payload.latitude == null ? payload.latitude : normalizeCoordinate(payload.latitude),
+    longitude:
+      payload.longitude == null
+        ? payload.longitude
+        : normalizeCoordinate(payload.longitude),
+    accuracy: normalizeOptionalAccuracy(payload.accuracy),
+  })
+  return response.data
+}
+
+export async function fetchEmergencyDeliveryConfig(): Promise<SosDeliveryConfig> {
+  const response = await api.get<SosDeliveryConfig>('/emergency-alerts/config')
   return response.data
 }
 
