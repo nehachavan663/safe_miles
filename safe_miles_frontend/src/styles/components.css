@@ -2411,9 +2411,19 @@ textarea.field-input {
 }
 
 .ride-price {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.15rem 0.5rem;
   color: var(--primary);
   font-size: var(--text-base);
   font-weight: 700;
+}
+
+.ride-price-total {
+  color: var(--text);
+  font-size: var(--text-sm);
 }
 
 .ride-price small {
@@ -3858,5 +3868,119 @@ textarea.field-input {
   .sos-inline-form .btn {
     width: 100%;
     justify-content: center;
+  }
+}
+
+.settings-page {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.settings-grid {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.settings-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.settings-summary-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.settings-summary-row > svg {
+  flex: 0 0 auto;
+  margin-top: 0.15rem;
+  color: var(--primary);
+}
+
+.settings-summary-row strong {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.settings-divider {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-4);
+}
+
+.settings-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  padding: var(--space-4);
+  cursor: pointer;
+}
+
+.settings-toggle-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.settings-toggle-copy strong {
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.settings-toggle-copy p {
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.settings-toggle-row input {
+  flex: 0 0 auto;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.2rem;
+  accent-color: var(--primary);
+}
+
+.settings-theme-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.settings-save-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  padding: var(--space-4);
+}
+
+.settings-save-bar > div:first-child {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .settings-grid {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 0.85fr);
+    align-items: start;
   }
 }

@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AuthContext } from '../context/auth-context'
 import type { AuthContextValue } from '../context/auth-context'
@@ -37,7 +37,22 @@ function renderPage(
   )
 }
 
+async function acknowledgeWomenOnlyTravel(
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  await user.click(
+    screen.getByRole('checkbox', {
+      name: /i understand and acknowledge that safe miles is intended for women-only travel/i,
+    }),
+  )
+  await user.click(screen.getByRole('button', { name: /continue to login/i }))
+}
+
 describe('public pages', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear()
+  })
+
   it('renders the landing page with the tagline and primary actions', () => {
     renderPage(<Welcome />)
 
@@ -66,15 +81,13 @@ describe('public pages', () => {
     expect(screen.getByText('Enter your email address.')).toBeInTheDocument()
     expect(screen.getByText('Create a password.')).toBeInTheDocument()
     expect(screen.getByText('Confirm your password.')).toBeInTheDocument()
-    expect(
-      screen.queryByText('Select your gender.'),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Gender')).not.toBeInTheDocument()
     expect(
       screen.getByText(/please accept the terms and privacy notice/i),
     ).toBeInTheDocument()
   })
 
-  it('registers any supported gender without a platform restriction', async () => {
+  it('registers without a gender field', async () => {
     const user = userEvent.setup()
     const register = vi.fn().mockResolvedValue(undefined)
     renderPage(<Register />, makeAuth({ register }), ['/register'])
@@ -82,15 +95,20 @@ describe('public pages', () => {
     await user.type(screen.getByLabelText('Full name'), 'Aarohi Sharma')
     await user.type(screen.getByLabelText('Username'), 'aarohi.sharma')
     await user.type(screen.getByLabelText('Email address'), 'aarohi@example.com')
-    await user.selectOptions(screen.getByLabelText('Gender'), 'non_binary')
     await user.type(screen.getByLabelText('Password'), 'StrongPass1!')
     await user.type(screen.getByLabelText('Confirm password'), 'StrongPass1!')
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: /create account/i }))
 
-    expect(register).toHaveBeenCalledWith(
-      expect.objectContaining({ gender: 'non_binary' }),
-    )
+    expect(register).toHaveBeenCalledTimes(1)
+    expect(register).toHaveBeenCalledWith({
+      full_name: 'Aarohi Sharma',
+      username: 'aarohi.sharma',
+      email: 'aarohi@example.com',
+      password: 'StrongPass1!',
+      confirm_password: 'StrongPass1!',
+      accept_terms: true,
+    })
     expect(
       screen.queryByText(/available only to women/i),
     ).not.toBeInTheDocument()
@@ -131,9 +149,34 @@ describe('public pages', () => {
     ).toBeInTheDocument()
   })
 
+  it('requires the women-only declaration before showing the login form', async () => {
+    const user = userEvent.setup()
+    renderPage(<Login />, makeAuth(), ['/login'])
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Safe Miles – Women-Only Travel',
+      }),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Email address')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /continue to login/i }))
+    expect(
+      screen.getByText(
+        /please acknowledge the women-only travel declaration before continuing/i,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Email address')).not.toBeInTheDocument()
+
+    await acknowledgeWomenOnlyTravel(user)
+    expect(screen.getByLabelText('Email address')).toBeInTheDocument()
+    expect(screen.getByLabelText('Password')).toBeInTheDocument()
+  })
+
   it('validates the login form', async () => {
     const user = userEvent.setup()
     renderPage(<Login />, makeAuth(), ['/login'])
+    await acknowledgeWomenOnlyTravel(user)
 
     await user.click(screen.getByRole('button', { name: /^sign in$/i }))
 
@@ -144,6 +187,7 @@ describe('public pages', () => {
   it('toggles password visibility on the login form', async () => {
     const user = userEvent.setup()
     renderPage(<Login />, makeAuth(), ['/login'])
+    await acknowledgeWomenOnlyTravel(user)
 
     const passwordInput = screen.getByLabelText('Password')
     expect(passwordInput).toHaveAttribute('type', 'password')

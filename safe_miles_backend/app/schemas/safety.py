@@ -12,6 +12,7 @@ from app.models.enums import (
     SafetyReportStatus,
 )
 from app.schemas.user import normalize_full_name, normalize_phone
+from app.utils.coordinates import normalize_accuracy, normalize_coordinate
 
 
 def _valid_phone(value: str) -> bool:
@@ -115,6 +116,16 @@ class TripLocationCreate(BaseModel):
     # GPS accuracy in metres from the browser Geolocation API (optional)
     accuracy: Decimal | None = Field(default=None, ge=0, le=100000, decimal_places=2)
 
+    @field_validator("latitude", "longitude", mode="before")
+    @classmethod
+    def normalize_coordinates(cls, value: object | None) -> object | None:
+        return normalize_coordinate(value)
+
+    @field_validator("accuracy", mode="before")
+    @classmethod
+    def normalize_location_accuracy(cls, value: object | None) -> object | None:
+        return normalize_accuracy(value)
+
 
 class TripLocationRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -150,6 +161,16 @@ class EmergencyAlertCreate(BaseModel):
     longitude: Decimal | None = Field(default=None, ge=-180, le=180, decimal_places=6)
     accuracy: Decimal | None = Field(default=None, ge=0, le=100000, decimal_places=2)
     message: str | None = Field(default=None, max_length=400)
+
+    @field_validator("latitude", "longitude", mode="before")
+    @classmethod
+    def normalize_coordinates(cls, value: object | None) -> object | None:
+        return normalize_coordinate(value)
+
+    @field_validator("accuracy", mode="before")
+    @classmethod
+    def normalize_location_accuracy(cls, value: object | None) -> object | None:
+        return normalize_accuracy(value)
 
     @field_validator("message")
     @classmethod
@@ -233,6 +254,17 @@ class EmergencyAccessSummary(BaseModel):
     active: int = 0
     revoked: int = 0
     expired: int = 0
+
+
+class EmergencyDeliveryConfig(BaseModel):
+    delivery_mode: DeliveryMode = "disabled"
+    email_provider: str = "resend"
+    email_enabled: bool = False
+    email_credentials_configured: bool = False
+    email_delivery_ready: bool = False
+    sms_enabled: bool = False
+    sms_credentials_configured: bool = False
+    sms_delivery_ready: bool = False
 
 
 class EmergencyAlertDeliveryState(BaseModel):

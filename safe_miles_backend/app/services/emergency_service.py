@@ -225,6 +225,7 @@ def create_alert(
         if latest is not None:
             latitude = latest.latitude
             longitude = latest.longitude
+            location_accuracy = latest.accuracy
             location_recorded_at = latest.recorded_at
             age = datetime.now(UTC) - latest.recorded_at
             location_note = (

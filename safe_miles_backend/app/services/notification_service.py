@@ -3,6 +3,7 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.models.notification import Notification
+from app.services.preference_service import notification_allowed
 
 
 def notify(
@@ -12,7 +13,10 @@ def notify(
     title: str,
     message: str,
     reference_id: str | None = None,
-) -> Notification:
+) -> Notification | None:
+    if not notification_allowed(db, user_id, notification_type):
+        return None
+
     notification = Notification(
         user_id=user_id,
         type=notification_type,

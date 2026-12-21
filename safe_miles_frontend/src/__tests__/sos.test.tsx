@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -31,6 +31,7 @@ const safetyMocks = vi.hoisted(() => ({
   createEmergencyAlert: vi.fn(),
   fetchMyEmergencyAlerts: vi.fn(),
   fetchActiveEmergencyAlert: vi.fn(),
+  fetchEmergencyDeliveryConfig: vi.fn(),
   fetchEmergencyAlertDetail: vi.fn(),
   fetchEmergencyAlertDeliveries: vi.fn(),
   fetchEmergencyAlertLocation: vi.fn(),
@@ -157,7 +158,10 @@ const activeDetail: EmergencyAlertDetail = {
   deliveries: [delivery],
 }
 
-function mockGeolocation(denied = false) {
+function mockGeolocation(
+  denied = false,
+  coords: { latitude?: number; longitude?: number; accuracy?: number } = {},
+) {
   const getCurrentPosition = vi.fn(
     (
       success: PositionCallback,
@@ -177,9 +181,9 @@ function mockGeolocation(denied = false) {
 
       success({
         coords: {
-          latitude: 12.9716,
-          longitude: 77.6412,
-          accuracy: 18,
+          latitude: coords.latitude ?? 12.9716,
+          longitude: coords.longitude ?? 77.6412,
+          accuracy: coords.accuracy ?? 18,
           altitude: null,
           altitudeAccuracy: null,
           heading: null,
@@ -215,6 +219,16 @@ describe('SOS emergency page', () => {
     safetyMocks.createEmergencyAlert.mockResolvedValue(makeResponse())
     safetyMocks.fetchMyEmergencyAlerts.mockResolvedValue([alert])
     safetyMocks.fetchActiveEmergencyAlert.mockResolvedValue(null)
+    safetyMocks.fetchEmergencyDeliveryConfig.mockResolvedValue({
+      delivery_mode: 'disabled',
+      email_provider: 'resend',
+      email_enabled: false,
+      email_credentials_configured: false,
+      email_delivery_ready: false,
+      sms_enabled: false,
+      sms_credentials_configured: false,
+      sms_delivery_ready: false,
+    })
     safetyMocks.fetchEmergencyAlertDetail.mockResolvedValue(activeDetail)
     safetyMocks.fetchEmergencyAlertDeliveries.mockResolvedValue([delivery])
     safetyMocks.fetchEmergencyAlertLocation.mockResolvedValue(
@@ -345,5 +359,235 @@ describe('SOS emergency page', () => {
       (await screen.findAllByText(/external delivery is disabled on this server/i))
         .length,
     ).toBeGreaterThan(0)
+  })
+
+  it('quick-adds a trusted contact from the SOS page', async () => {
+    const user = userEvent.setup()
+    safetyMocks.createTrustedContact.mockResolvedValue({
+      ...contact,
+      id: 'contact-2',
+      name: 'Ravi Sharma',
+      phone: '+919876543211',
+      email: null,
+      relationship: null,
+      is_primary: false,
+    })
+    window.history.pushState({}, '', '/safety/sos')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /sos emergency/i })
+    await user.click(screen.getByRole('button', { name: /add contact/i }))
+
+    await user.type(screen.getByLabelText(/contact name/i), '  Ravi   Sharma ')
+    await user.type(screen.getByLabelText(/phone number/i), '+91 98765 43211')
+    await user.click(screen.getByRole('button', { name: /save contact/i }))
+
+    await waitFor(() =>
+      expect(safetyMocks.createTrustedContact).toHaveBeenCalledWith({
+        name: 'Ravi Sharma',
+        phone: '+91 98765 43211',
+        email: null,
+        relationship: null,
+        is_primary: false,
+      }),
+    )
+    expect(await screen.findByText(/trusted contact added/i)).toBeInTheDocument()
+  })
+
+  it('shows valid email contact count, live config, location and message in confirmation', async () => {
+    const user = userEvent.setup()
+    safetyMocks.fetchTrustedContacts.mockResolvedValue([
+      contact,
+      {
+        ...contact,
+        id: 'contact-no-email',
+        name: 'Ravi No Email',
+        phone: '+919876543211',
+        email: null,
+        is_primary: false,
+      },
+    ])
+    safetyMocks.fetchEmergencyDeliveryConfig.mockResolvedValue({
+      delivery_mode: 'live',
+      email_provider: 'resend',
+      email_enabled: true,
+      email_credentials_configured: true,
+      email_delivery_ready: true,
+      sms_enabled: false,
+      sms_credentials_configured: false,
+      sms_delivery_ready: false,
+    })
+    window.history.pushState({}, '', '/safety/sos')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /sos emergency/i })
+    await user.click(screen.getByRole('button', { name: /use my current location/i }))
+    await user.type(
+      screen.getByLabelText(/what is happening/i),
+      'Need help near the metro',
+    )
+    await user.click(screen.getByRole('button', { name: /^send sos$/i }))
+
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent(
+      /1 trusted contact\(s\) with a valid email address will be alerted by email/i,
+    )
+    expect(dialog).toHaveTextContent(/1 contact\(s\) have no valid email address/i)
+    expect(dialog).toHaveTextContent(/12\.971600, 77\.641200/)
+    expect(dialog).toHaveTextContent(/need help near the metro/i)
+    expect(dialog).toHaveTextContent(/live email delivery via resend is configured/i)
+    expect(dialog).not.toHaveTextContent(
+      /external delivery is disabled on this server/i,
+    )
+  })
+
+  it('normalizes GPS coordinates and accuracy before sending SOS', async () => {
+    const user = userEvent.setup()
+    mockGeolocation(false, {
+      latitude: 12.97161234567,
+      longitude: 77.64129876543,
+      accuracy: 18.126789,
+    })
+    window.history.pushState({}, '', '/safety/sos')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /sos emergency/i })
+    await user.click(screen.getByRole('button', { name: /use my current location/i }))
+    await user.click(screen.getByRole('button', { name: /^send sos$/i }))
+    await user.click(screen.getByRole('button', { name: /send sos now/i }))
+
+    await waitFor(() =>
+      expect(safetyMocks.createEmergencyAlert).toHaveBeenCalledWith({
+        ride_id: trip.id,
+        latitude: 12.971612,
+        longitude: 77.641299,
+        accuracy: 18.13,
+        message: null,
+      }),
+    )
+  })
+
+  it('shows provider failure details and preserves the saved alert', async () => {
+    const user = userEvent.setup()
+    safetyMocks.fetchEmergencyDeliveryConfig.mockResolvedValue({
+      delivery_mode: 'live',
+      email_provider: 'resend',
+      email_enabled: true,
+      email_credentials_configured: true,
+      email_delivery_ready: true,
+      sms_enabled: false,
+      sms_credentials_configured: false,
+      sms_delivery_ready: false,
+    })
+    safetyMocks.createEmergencyAlert.mockResolvedValue(
+      makeResponse({
+        external_delivery: 'failed',
+        delivery_mode: 'live',
+        deliveries: [
+          {
+            ...delivery,
+            channel: 'email',
+            recipient: 'a***@example.com',
+            provider: 'resend',
+            status: 'failed',
+            failure_code: 'provider_rejected',
+            failure_reason: 'Sender address is not verified',
+          },
+        ],
+      }),
+    )
+    window.history.pushState({}, '', '/safety/sos')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /sos emergency/i })
+    await user.click(screen.getByRole('button', { name: /^send sos$/i }))
+    await user.click(screen.getByRole('button', { name: /send sos now/i }))
+
+    expect(
+      (await screen.findAllByText(/sos alert saved, but email delivery failed/i))
+        .length,
+    ).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText(/sender address is not verified/i).length,
+    ).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: /last sos alert/i })).toBeInTheDocument()
+    expect(screen.queryByText(/emergency email delivery confirmed/i)).toBeNull()
+  })
+
+  it('prevents duplicate SOS submissions while a request is processing', async () => {
+    const user = userEvent.setup()
+    let resolveAlert: (value: EmergencyAlertResponse) => void = () => {}
+    safetyMocks.createEmergencyAlert.mockImplementation(
+      () =>
+        new Promise<EmergencyAlertResponse>((resolve) => {
+          resolveAlert = resolve
+        }),
+    )
+    window.history.pushState({}, '', '/safety/sos')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /sos emergency/i })
+    await user.click(screen.getByRole('button', { name: /^send sos$/i }))
+    const confirmButton = screen.getByRole('button', { name: /send sos now/i })
+    fireEvent.click(confirmButton)
+    fireEvent.click(confirmButton)
+
+    expect(safetyMocks.createEmergencyAlert).toHaveBeenCalledTimes(1)
+    const sendingButton = await screen.findByRole('button', {
+      name: /sending sos/i,
+    })
+    expect(sendingButton).toBeDisabled()
+    fireEvent.click(sendingButton)
+    expect(safetyMocks.createEmergencyAlert).toHaveBeenCalledTimes(1)
+
+    resolveAlert(makeResponse())
+    await waitFor(() => expect(sendingButton).not.toBeInTheDocument())
+  })
+
+  it('shows Sendliberty email readiness and disabled SMS in confirmation', async () => {
+    const user = userEvent.setup()
+    safetyMocks.fetchEmergencyDeliveryConfig.mockResolvedValue({
+      delivery_mode: 'live',
+      email_provider: 'sendliberty',
+      email_enabled: true,
+      email_credentials_configured: true,
+      email_delivery_ready: true,
+      sms_enabled: false,
+      sms_credentials_configured: false,
+      sms_delivery_ready: false,
+    })
+    window.history.pushState({}, '', '/safety/sos')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /sos emergency/i })
+    await user.click(screen.getByRole('button', { name: /^send sos$/i }))
+
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent(
+      /live email delivery via sendliberty is configured and enabled/i,
+    )
+    expect(dialog).toHaveTextContent(/sms delivery is disabled/i)
+    expect(dialog).not.toHaveTextContent(/requires sos_email_provider=resend/i)
+  })
+
+  it('shows saved SOS alert history', async () => {
+    safetyMocks.fetchMyEmergencyAlerts.mockResolvedValue([
+      {
+        ...alert,
+        id: 'alert-history',
+        message: 'Earlier emergency near the station',
+        status: 'resolved',
+        triggered_at: '2026-11-20T10:00:00Z',
+      },
+    ])
+    window.history.pushState({}, '', '/safety/sos')
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: /recent sos alerts/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/earlier emergency near the station/i),
+    ).toBeInTheDocument()
   })
 })

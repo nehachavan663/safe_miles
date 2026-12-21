@@ -6,6 +6,7 @@ import { Alert } from '../components/Alert'
 import { CheckIcon, LockIcon, ShieldIcon, SparklesIcon } from '../components/Icons'
 import { PasswordField } from '../components/PasswordField'
 import { TextField } from '../components/TextField'
+import { WomenOnlyDeclaration } from '../components/WomenOnlyDeclaration'
 import { useAuth } from '../hooks/useAuth'
 import { getApiErrorMessage } from '../services/api'
 import type { LoginFormValues } from '../utils/validation'
@@ -15,6 +16,10 @@ import {
   validateLoginForm,
 } from '../utils/validation'
 import type { FieldErrors } from '../utils/validation'
+import {
+  acknowledgeWomenOnlyTravel,
+  hasAcknowledgedWomenOnlyTravel,
+} from '../utils/womenOnlyAcknowledgement'
 
 interface LoginLocationState {
   message?: string
@@ -42,6 +47,14 @@ export default function Login() {
   const [serverError, setServerError] = useState('')
   const [notice, setNotice] = useState(locationState.message ?? '')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [hasAcknowledged, setHasAcknowledged] = useState(
+    hasAcknowledgedWomenOnlyTravel,
+  )
+
+  function handleAcknowledge() {
+    acknowledgeWomenOnlyTravel()
+    setHasAcknowledged(true)
+  }
 
   function setField<K extends keyof LoginFormValues>(
     field: K,
@@ -107,6 +120,10 @@ export default function Login() {
     } finally {
       setIsSubmitting(false)
     }
+  }
+
+  if (!hasAcknowledged) {
+    return <WomenOnlyDeclaration onContinue={handleAcknowledge} />
   }
 
   return (

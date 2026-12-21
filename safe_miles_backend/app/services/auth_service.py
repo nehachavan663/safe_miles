@@ -4,9 +4,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password, verify_password
+from app.core.security import hash_password, validate_password_strength, verify_password
 from app.models.user import User
-from app.schemas.user import UserRegister, UserUpdate
+from app.schemas.user import UserRegister, UserUpdate, normalize_email
 
 
 class AuthServiceError(Exception):
@@ -30,6 +30,14 @@ class InvalidCredentialsError(AuthServiceError):
 
 
 class InactiveAccountError(AuthServiceError):
+    pass
+
+
+class InvalidCurrentPasswordError(AuthServiceError):
+    pass
+
+
+class PasswordUnchangedError(AuthServiceError):
     pass
 
 
@@ -139,5 +147,49 @@ def update_user_profile(
                 raise PhoneAlreadyExistsError from exc
         raise AuthServiceError("Unable to update profile.") from exc
 
+    db.refresh(user)
+    return user
+
+
+def change_email(db: Session, user: User, new_email: str, current_password: str) -> User:
+    """Change an email address after re-authenticating and checking uniqueness."""
+    if not verify_password(current_password, user.password_hash):
+        raise InvalidCurrentPasswordError
+
+    normalized = normalize_email(new_email)
+    if normalized != user.email:
+        existing = get_user_by_email(db, normalized)
+        if existing is not None and existing.id != user.id:
+            raise EmailAlreadyExistsError
+        user.email = normalized
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        existing = get_user_by_email(db, normalized)
+        if existing is not None and existing.id != user.id:
+            raise EmailAlreadyExistsError from exc
+        raise AuthServiceError("Unable to update email.") from exc
+
+    db.refresh(user)
+    return user
+
+
+def change_password(
+    db: Session,
+    user: User,
+    current_password: str,
+    new_password: str,
+) -> User:
+    """Replace a password after verifying the current one and enforcing policy."""
+    if not verify_password(current_password, user.password_hash):
+        raise InvalidCurrentPasswordError
+    if verify_password(new_password, user.password_hash):
+        raise PasswordUnchangedError
+
+    validate_password_strength(new_password)
+    user.password_hash = hash_password(new_password)
+    db.commit()
     db.refresh(user)
     return user

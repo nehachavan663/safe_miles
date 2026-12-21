@@ -6,7 +6,6 @@ export const testUser: User = {
   username: 'aarohi.sharma',
   email: 'aarohi@example.com',
   phone: null,
-  gender: 'woman',
   date_of_birth: null,
   role: 'passenger',
   is_active: true,

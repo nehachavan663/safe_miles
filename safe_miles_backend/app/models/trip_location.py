@@ -24,6 +24,7 @@ class TripLocation(UUIDPrimaryKeyMixin, Base):
     )
     latitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
     longitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
+    accuracy: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

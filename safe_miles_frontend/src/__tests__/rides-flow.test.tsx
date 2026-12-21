@@ -960,8 +960,11 @@ describe('ride discovery and offering', () => {
     })
     await user.clear(screen.getByLabelText('Available seats'))
     await user.type(screen.getByLabelText('Available seats'), '2')
-    await user.clear(screen.getByLabelText('Price per seat (INR)'))
-    await user.type(screen.getByLabelText('Price per seat (INR)'), '250')
+    await user.clear(screen.getByLabelText('Total Ride Price (INR)'))
+    await user.type(screen.getByLabelText('Total Ride Price (INR)'), '500')
+    expect(
+      screen.getByText(/price per seat:/i, { selector: 'p' }),
+    ).toHaveTextContent('₹250.00')
     await user.type(screen.getByLabelText('Vehicle make'), 'Honda')
     await user.selectOptions(screen.getByLabelText('Vehicle type'), 'car')
     await user.click(screen.getByRole('button', { name: /publish ride/i }))
@@ -976,7 +979,7 @@ describe('ride discovery and offering', () => {
           destination_latitude: destinationSuggestion.latitude,
           destination_longitude: destinationSuggestion.longitude,
           available_seats: 2,
-          price_per_seat: 250,
+          total_price: 500,
           women_only: true,
           vehicle_make: 'Honda',
           vehicle_type: 'car',
@@ -1460,7 +1463,7 @@ describe('ride discovery and offering', () => {
       ride.destination_name,
     )
     expect(screen.getByLabelText('Available seats')).toHaveValue(3)
-    expect(screen.getByLabelText('Price per seat (INR)')).toHaveValue(250)
+    expect(screen.getByLabelText('Total Ride Price (INR)')).toHaveValue(750)
     expect(screen.getByLabelText('Vehicle make')).toHaveValue('Honda')
     expect(screen.getByLabelText('Vehicle type')).toHaveValue('car')
     expect(screen.getByLabelText('Vehicle plate')).toHaveValue('KA01AB1234')
@@ -1470,8 +1473,8 @@ describe('ride discovery and offering', () => {
     expect(screen.getByLabelText('Departure')).not.toHaveValue('')
     expect(rideMocks.updateRide).not.toHaveBeenCalled()
 
-    await user.clear(screen.getByLabelText('Price per seat (INR)'))
-    await user.type(screen.getByLabelText('Price per seat (INR)'), '300')
+    await user.clear(screen.getByLabelText('Total Ride Price (INR)'))
+    await user.type(screen.getByLabelText('Total Ride Price (INR)'), '900')
     await user.click(screen.getByRole('button', { name: /^save changes$/i }))
 
     await waitFor(() =>
@@ -1485,7 +1488,7 @@ describe('ride discovery and offering', () => {
           destination_latitude: 12.9352,
           destination_longitude: 77.6245,
           available_seats: 3,
-          price_per_seat: 300,
+          total_price: 900,
                     vehicle_make: 'Honda',
             vehicle_type: 'car',
 
@@ -1525,7 +1528,7 @@ describe('ride discovery and offering', () => {
       }),
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Available seats')).toHaveValue(3)
-    expect(screen.getByLabelText('Price per seat (INR)')).toHaveValue(0)
+    expect(screen.getByLabelText('Total Ride Price (INR)')).toHaveValue(0)
     expect(screen.getByLabelText('Pickup location')).toHaveValue('')
     expect(
       screen.getByRole('button', { name: /publish ride/i }),
@@ -1571,8 +1574,8 @@ describe('ride discovery and offering', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('lets any gender publish a ride with a women-only preference', async () => {
-    authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
+  it('lets any authenticated user publish a ride with a women-only preference', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue(testUser)
     window.history.pushState({}, '', '/rides/offer')
     render(<App />)
 
@@ -1586,8 +1589,8 @@ describe('ride discovery and offering', () => {
     expect(rideMocks.createRide).not.toHaveBeenCalled()
   })
 
-  it('lets any gender search rides and filter by women-only preference', async () => {
-    authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
+  it('lets any authenticated user search rides and filter by women-only preference', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue(testUser)
     window.history.pushState({}, '', '/rides')
     render(<App />)
 

@@ -185,29 +185,24 @@ subtracted from `available_seats`. Rejected and cancelled requests do not
 reduce availability. When a real reservation workflow is added,
 `effective_available_seats()` is the single place to integrate it.
 
-## Women-only eligibility
+## Women-only preference
 
-Eligibility is evaluated server-side from the existing self-reported
-`users.gender` field. The current minimum safe rule is:
+`women_only` is a ride-level preference and is not derived from the account
+profile. Safe Miles does not require or display a user's gender when publishing,
+discovering, matching or booking rides.
 
-```text
-eligible = gender == "woman"
-```
+- When `women_only` is requested, only rides marked with the `women_only`
+  preference are returned.
+- When `women_only` is not requested, any scheduled ride may be returned,
+  including rides that carry the women-only preference.
+- Any authenticated member can publish a ride with the women-only preference and
+  any authenticated member can request to join it.
+- `search.women_only_eligible` remains in the response for compatibility and is
+  always `true`; no account gender gate is applied.
 
-- Missing gender, `prefer_not_to_say`, `man` and `non_binary` profiles are not
-  eligible for women-only rides.
-- If `women_only` is requested and the passenger is not eligible, the API
-  returns `403` with a non-sensitive eligibility message.
-- If `women_only` is not requested, women-only rides are still excluded for
-  ineligible passengers. Omitting the preference cannot bypass eligibility.
-- For eligible passengers, requesting `women_only` returns only women-only
-  rides.
-- The response includes `search.women_only_eligible` and, when applicable,
-  `search.eligibility_note`.
-
-**Limitation:** gender is self-reported and is not identity-verified in the
-current application. The minimum safe rule above intentionally does not infer
-gender from names, email addresses or other unrelated data.
+**Note:** the preference is self-declared and is not identity-verified. Existing
+`users.gender` values are retained for data compatibility but are no longer
+required, edited or used for access decisions.
 
 ## Compatibility score
 
@@ -268,7 +263,7 @@ A ride is returned only when all of the following are true:
 6. Pickup distance is within `MATCHING_PICKUP_MAX_KM`.
 7. Destination distance is within `MATCHING_DESTINATION_MAX_KM`.
 8. Direction difference is within the configured maximum.
-9. Women-only eligibility rules pass.
+9. When requested, the ride matches the women-only preference filter.
 
 Hard-ineligible rides never receive a compatibility score and are never
 returned.
@@ -288,8 +283,7 @@ compatibility_score descending, then departure_time ascending
 
 - No road-route geometry, road distance or travel-time matching.
 - No PostGIS or spatial index; coordinate columns are non-spatial numerics.
-- Women-only eligibility depends on self-reported gender and is not identity
-  verified.
+- The women-only preference is self-declared and is not identity verified.
 - No live seat reservation; `available_seats` is authoritative.
 - No booking, driver acceptance, payment, tracking, SOS, trusted contacts or
   ratings in this milestone.

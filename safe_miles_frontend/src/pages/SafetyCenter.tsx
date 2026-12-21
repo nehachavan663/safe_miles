@@ -16,6 +16,7 @@ import {
 import { fetchTrips } from '../services/trips'
 import type { SafetyReport, Trip, TripLocation } from '../types'
 import { formatDateTime } from '../utils/format'
+import { normalizeCoordinate } from '../utils/geo'
 
 interface LocationValues {
   rideId: string
@@ -128,8 +129,8 @@ export default function SafetyCenter() {
       return { latitude: null, longitude: null, isValid: false }
     }
     return {
-      latitude: latNum,
-      longitude: lngNum,
+      latitude: normalizeCoordinate(latNum),
+      longitude: normalizeCoordinate(lngNum),
       isValid: true,
     }
   }

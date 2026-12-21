@@ -7,10 +7,24 @@ import {
   formatDistanceKm,
   formatDurationMinutes,
   getTripSummary,
+  normalizeAccuracy,
   normalizeBearing,
+  normalizeCoordinate,
 } from '../utils/geo'
 
 describe('geo utilities', () => {
+  it('normalizes coordinates to six decimals and accuracy to two', () => {
+    expect(normalizeCoordinate(12.9716123456)).toBe(12.971612)
+    expect(normalizeCoordinate(77.6412987654)).toBe(77.641299)
+    expect(normalizeCoordinate(-0.0000001)).toBe(0)
+    expect(normalizeAccuracy(18.126789)).toBe(18.13)
+    expect(normalizeAccuracy(10)).toBe(10)
+    expect(Number.isNaN(normalizeCoordinate(Number.NaN))).toBe(true)
+    expect(normalizeAccuracy(Number.POSITIVE_INFINITY)).toBe(
+      Number.POSITIVE_INFINITY,
+    )
+  })
+
   it('normalizes bearings into 0-360 degrees', () => {
     expect(normalizeBearing(0)).toBe(0)
     expect(normalizeBearing(360)).toBe(0)

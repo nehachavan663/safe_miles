@@ -13,6 +13,7 @@ from pydantic import (
 from app.core.config import settings
 from app.models.enums import RideStatus
 from app.schemas.ride import RideDriverRead
+from app.utils.coordinates import normalize_coordinate
 
 
 class RideMatchRequest(BaseModel):
@@ -32,6 +33,17 @@ class RideMatchRequest(BaseModel):
     )
     seats_required: int = Field(default=1, ge=1, le=8)
     women_only: bool = False
+
+    @field_validator(
+        "pickup_latitude",
+        "pickup_longitude",
+        "destination_latitude",
+        "destination_longitude",
+        mode="before",
+    )
+    @classmethod
+    def normalize_coordinates(cls, value: object | None) -> object | None:
+        return normalize_coordinate(value)
 
     @field_validator("pickup_name", "destination_name")
     @classmethod
@@ -85,6 +97,7 @@ class RideMatchRead(BaseModel):
     departure_time: datetime
     available_seats: int
     price_per_seat: Decimal
+    total_price: Decimal | None = None
     vehicle_make: str | None
     vehicle_type: str | None
     vehicle_plate: str | None

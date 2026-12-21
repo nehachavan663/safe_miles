@@ -8,7 +8,6 @@ test('dashboard is responsive and switches theme', async ({ page }) => {
     fullName: 'Dashboard E2E',
     username: `dashboard.e2e${suffix}`,
     email: `dashboard.e2e${suffix}@example.com`,
-    gender: 'woman',
   })
 
   await page.setViewportSize({ width: 1280, height: 800 })

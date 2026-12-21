@@ -26,7 +26,6 @@ export interface User {
   username: string
   email: string
   phone?: string | null
-  gender?: string | null
   date_of_birth?: string | null
   role: UserRole
   is_active: boolean
@@ -40,7 +39,6 @@ export interface RegisterPayload {
   email: string
   password: string
   confirm_password: string
-  gender?: string | null
   accept_terms: boolean
 }
 
@@ -53,8 +51,27 @@ export interface UpdateProfilePayload {
   full_name?: string
   username?: string
   phone?: string | null
-  gender?: string | null
   date_of_birth?: string | null
+}
+
+export interface UserPreferences {
+  booking_notifications: boolean
+  ride_notifications: boolean
+  trip_notifications: boolean
+  allow_trip_location_sharing: boolean
+}
+
+export type UserPreferencesUpdate = Partial<UserPreferences>
+
+export interface EmailChangePayload {
+  new_email: string
+  current_password: string
+}
+
+export interface PasswordChangePayload {
+  current_password: string
+  new_password: string
+  confirm_password: string
 }
 
 export interface CsrfResponse {
@@ -89,6 +106,7 @@ export interface Ride {
   available_seats: number
   capacity_seats?: number
   price_per_seat: string
+  total_price?: string | null
   vehicle_make: string | null
   vehicle_type: string | null
   vehicle_plate: string | null
@@ -114,7 +132,8 @@ export interface CreateRidePayload {
   destination_longitude: number
   departure_time: string
   available_seats: number
-  price_per_seat: number
+  total_price?: number
+  price_per_seat?: number
   vehicle_make: string
   vehicle_type: string
   vehicle_plate?: string | null
@@ -202,6 +221,7 @@ export interface RideMatch {
   departure_time: string
   available_seats: number
   price_per_seat: string
+  total_price?: string | null
   vehicle_make: string | null
   vehicle_type: string | null
   vehicle_plate: string | null
@@ -252,6 +272,7 @@ export interface BookingRide {
   available_seats: number
   capacity_seats?: number
   price_per_seat: string
+  total_price?: string | null
   vehicle_make?: string | null
   vehicle_type?: string | null
   vehicle_plate?: string | null
@@ -321,6 +342,7 @@ export interface Trip {
   available_seats: number
   capacity_seats?: number
   price_per_seat: string
+  total_price?: string | null
   vehicle_make: string | null
   vehicle_type: string | null
   vehicle_plate: string | null
@@ -427,6 +449,17 @@ export interface EmergencyAlertPayload {
   longitude?: number | null
   accuracy?: number | null
   message?: string | null
+}
+
+export interface SosDeliveryConfig {
+  delivery_mode: SosDeliveryMode
+  email_provider: string
+  email_enabled: boolean
+  email_credentials_configured: boolean
+  email_delivery_ready: boolean
+  sms_enabled: boolean
+  sms_credentials_configured: boolean
+  sms_delivery_ready: boolean
 }
 
 export interface SosDeliveryRecord {

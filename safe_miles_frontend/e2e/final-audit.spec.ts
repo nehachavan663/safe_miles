@@ -23,7 +23,7 @@ async function mockExternalMaps(context: BrowserContext) {
 async function registerAndLoginDefault(page: Page, prefix: string) {
   const id = uniqueId(prefix)
   const email = `${id}@example.com`
-  await register(page, { fullName: `Audit ${prefix}`, username: id.slice(0, 30), email, gender: 'woman' })
+  await register(page, { fullName: `Audit ${prefix}`, username: id.slice(0, 30), email })
   await expect(page).toHaveURL(/\/login$/)
   await login(page, email)
   return { email, username: id.slice(0, 30), fullName: `Audit ${prefix}` }
@@ -68,6 +68,7 @@ test.describe('final audit', () => {
       { path: '/safety', heading: /safety & emergency/i },
       { path: '/safety/sos', heading: /sos emergency/i },
       { path: '/ratings', heading: /ratings/i },
+      { path: '/settings', heading: /^settings$/i },
     ]
 
     for (const r of routes) {
@@ -92,7 +93,7 @@ test.describe('final audit', () => {
     await page.getByRole('button', { name: 'Open navigation' }).click()
     await expect(page.getByRole('complementary', { name: 'Dashboard navigation' })).toHaveClass(/is-open/)
     await page.getByRole('button', { name: 'Close navigation' }).last().click()
-    for (const r of ['/rides', '/safety/sos', '/trusted-contacts', '/profile']) {
+    for (const r of ['/rides', '/safety/sos', '/trusted-contacts', '/profile', '/settings']) {
       await page.goto(r)
       await expect(page.locator('body')).toBeVisible()
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2)
@@ -108,22 +109,22 @@ test.describe('final audit', () => {
     await context.close()
   })
 
-  test('gender-independent access: registration, gender edits, missing gender, protected APIs', async ({ browser }) => {
+  test('gender-independent access: registration without gender, profile edits, protected APIs', async ({ browser }) => {
     const context = await browser.newContext()
     await mockExternalMaps(context)
     const page = await context.newPage()
 
-    // any gender can register
+    // registration does not require gender
     const id = uniqueId('open')
-    await register(page, { fullName: `Open ${id}`, username: id.slice(0, 30), email: `${id}@example.com`, gender: 'man' })
+    const phone = `+1555${Date.now().toString().slice(-7)}`
+    await register(page, { fullName: `Open ${id}`, username: id.slice(0, 30), email: `${id}@example.com` })
     await expect(page).toHaveURL(/\/login$/)
 
     await login(page, `${id}@example.com`)
     await page.goto('/profile')
-    await page.locator('#gender').selectOption('non_binary')
+    await expect(page.locator('#gender')).toHaveCount(0)
+    await page.locator('#phone').fill(phone)
     await page.getByRole('button', { name: 'Save changes' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
-    await page.goto('/rides')
     await expect(page).toHaveURL(/\/rides$/)
     const me = await page.request.get('/api/v1/users/me')
     expect(me.status()).toBe(200)
@@ -132,19 +133,14 @@ test.describe('final audit', () => {
       expect(r.status(), path).toBe(200)
     }
 
-    // missing gender does not block access
-    await page.goto('/profile')
+    // profile updates without a gender field do not block access
     const headers = await csrf(page)
-    const clear = await page.request.put('/api/v1/users/me', { headers, data: { gender: null } })
-    expect(clear.status()).toBe(200)
+    const update = await page.request.put('/api/v1/users/me', { headers, data: { full_name: `Open Updated ${id}` } })
+    expect(update.status()).toBe(200)
     await page.reload()
     await page.goto('/rides')
     await expect(page).toHaveURL(/\/rides$/)
     await expect(page.getByRole('heading', { name: 'Browse upcoming rides' })).toBeVisible()
-    await page.goto('/profile')
-    await page.locator('#gender').selectOption('woman')
-    await page.getByRole('button', { name: 'Save changes' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
     await page.goto('/dashboard')
     await expect(page).toHaveURL(/\/dashboard$/)
 

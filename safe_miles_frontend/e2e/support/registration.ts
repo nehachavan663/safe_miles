@@ -8,7 +8,6 @@ export type RegistrationValues = {
   fullName: string
   username: string
   email: string
-  gender?: string
 }
 
 export function uniqueId(prefix: string) {
@@ -34,10 +33,6 @@ export async function fillRegistration(
   await page.locator('#email').fill(values.email)
   await page.locator('#password').fill(PASSWORD)
   await page.locator('#confirm-password').fill(PASSWORD)
-
-  if (values.gender) {
-    await page.locator('#gender').selectOption(values.gender)
-  }
 
   const consent = page.getByRole('checkbox', { name: CONSENT_NAME })
   if (!(await consent.isChecked())) {
@@ -67,13 +62,4 @@ export async function registerAndLogin(
   await register(page, values)
   await expect(page).toHaveURL(/\/login$/)
   await login(page, values.email)
-}
-
-export async function setGender(page: Page, gender: string) {
-  await page.goto('/profile')
-  const genderField = page.locator('#gender')
-  if ((await genderField.inputValue()) === gender) return
-  await genderField.selectOption(gender)
-  await page.getByRole('button', { name: 'Save changes' }).click()
-  await expect(page.getByText('Saved')).toBeVisible()
 }

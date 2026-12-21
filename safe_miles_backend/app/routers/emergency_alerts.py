@@ -14,9 +14,11 @@ from app.schemas.safety import (
     EmergencyAlertRead,
     EmergencyAlertResolution,
     EmergencyAlertResponse,
+    EmergencyDeliveryConfig,
     EmergencyDeliveryRead,
     EmergencyLocationInfo,
 )
+from app.services.emergency_delivery_service import delivery_configuration
 from app.services.emergency_service import (
     EmergencyAlertConflictError,
     EmergencyAlertDuplicateError,
@@ -97,6 +99,14 @@ def create_emergency_alert(
         location_note=location_note,
         is_stale=is_stale,
     )
+
+
+@router.get("/config", response_model=EmergencyDeliveryConfig)
+def get_emergency_delivery_config(
+    current_user: CurrentUser,
+) -> EmergencyDeliveryConfig:
+    del current_user
+    return delivery_configuration()
 
 
 @router.get("/me", response_model=list[EmergencyAlertRead])

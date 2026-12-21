@@ -11,6 +11,7 @@ from app.models.emergency_delivery import EmergencyAlertDelivery
 from app.models.enums import DeliveryChannel, DeliveryStatus
 from app.models.trusted_contact import TrustedContact
 from app.models.user import User
+from app.schemas.safety import EmergencyDeliveryConfig
 from app.services.delivery_providers import DeliveryTarget, ProviderResult, provider_registry
 from app.services.emergency_access_service import (
     emergency_link,
@@ -39,12 +40,61 @@ def _channel_credentials_available(channel: DeliveryChannel) -> tuple[bool, str 
     if settings.SOS_DELIVERY_MODE != "live":
         return True, None
     if channel == DeliveryChannel.SMS:
+        if settings.SOS_SMS_PROVIDER != "msg91":
+            return False, "Live SMS delivery requires SOS_SMS_PROVIDER=msg91."
         if not settings.MSG91_AUTH_KEY or not settings.MSG91_TEMPLATE_ID:
             return False, "MSG91 credentials are not configured."
         return True, None
-    if not settings.RESEND_API_KEY or not settings.RESEND_FROM_EMAIL:
-        return False, "Resend credentials are not configured."
-    return True, None
+    if settings.SOS_EMAIL_PROVIDER == "resend":
+        if not settings.RESEND_API_KEY or not settings.RESEND_FROM_EMAIL:
+            return False, "Resend credentials are not configured."
+        return True, None
+    if settings.SOS_EMAIL_PROVIDER == "sendliberty":
+        if not settings.SENDLIBERTY_API_KEY or not settings.SENDLIBERTY_FROM_EMAIL:
+            return False, "Sendliberty credentials are not configured."
+        return True, None
+    return (
+        False,
+        "Live email delivery requires SOS_EMAIL_PROVIDER=resend or sendliberty.",
+    )
+
+
+def delivery_configuration() -> EmergencyDeliveryConfig:
+    mode = settings.SOS_DELIVERY_MODE
+    if settings.SOS_EMAIL_PROVIDER == "sendliberty":
+        email_credentials = bool(
+            settings.SENDLIBERTY_API_KEY and settings.SENDLIBERTY_FROM_EMAIL
+        )
+    elif settings.SOS_EMAIL_PROVIDER == "resend":
+        email_credentials = bool(settings.RESEND_API_KEY and settings.RESEND_FROM_EMAIL)
+    else:
+        email_credentials = False
+    sms_credentials = bool(settings.MSG91_AUTH_KEY and settings.MSG91_TEMPLATE_ID)
+    email_provider_ready = settings.SOS_EMAIL_PROVIDER in ("resend", "sendliberty")
+    sms_provider_ready = settings.SOS_SMS_PROVIDER == "msg91"
+
+    if mode == "disabled":
+        email_ready = False
+        sms_ready = False
+    elif mode in ("mock", "sandbox"):
+        email_ready = True
+        sms_ready = True
+    else:
+        email_ready = (
+            settings.SOS_EMAIL_ENABLED and email_credentials and email_provider_ready
+        )
+        sms_ready = settings.SOS_SMS_ENABLED and sms_credentials and sms_provider_ready
+
+    return EmergencyDeliveryConfig(
+        delivery_mode=mode,
+        email_provider=settings.SOS_EMAIL_PROVIDER,
+        email_enabled=settings.SOS_EMAIL_ENABLED,
+        email_credentials_configured=email_credentials,
+        email_delivery_ready=email_ready,
+        sms_enabled=settings.SOS_SMS_ENABLED,
+        sms_credentials_configured=sms_credentials,
+        sms_delivery_ready=sms_ready,
+    )
 
 
 def summarize_delivery_state(
@@ -159,7 +209,13 @@ def _apply_provider_result(
     delivery.failure_reason = result.failure_reason or "The provider did not accept the alert."
     delivery.failed_at = None if retryable else now
     if retryable:
-        delivery.next_retry_at = now + timedelta(seconds=_backoff_seconds(delivery.attempt_count))
+        delay = _backoff_seconds(delivery.attempt_count)
+        if result.retry_after_seconds is not None:
+            delay = min(
+                max(delay, result.retry_after_seconds),
+                settings.SOS_DELIVERY_RETRY_MAX_SECONDS,
+            )
+        delivery.next_retry_at = now + timedelta(seconds=delay)
     else:
         delivery.next_retry_at = None
 
@@ -171,17 +227,39 @@ def _build_target(
     message: str,
     location_text: str,
     link: str | None,
+    latitude: object | None = None,
+    longitude: object | None = None,
+    triggered_at: datetime | None = None,
 ) -> DeliveryTarget:
+    latitude_text = str(latitude) if latitude is not None else None
+    longitude_text = str(longitude) if longitude is not None else None
+    maps_url = (
+        "https://www.google.com/maps/search/?api=1&query="
+        f"{latitude_text},{longitude_text}"
+        if latitude_text is not None and longitude_text is not None
+        else None
+    )
+    combined_location = (
+        f"{latitude_text}, {longitude_text} ({maps_url})"
+        if maps_url is not None
+        else location_text
+    )
     return DeliveryTarget(
         channel=delivery.channel,
         recipient=delivery.recipient,
         contact_name=delivery.contact_name or "Safe Miles contact",
         message=(
             f"Emergency alert from {owner_name}. {message} "
-            f"Location: {location_text}. Details: {link or 'unavailable'}"
+            f"Location: {combined_location}. Details: {link or 'unavailable'}"
         ),
         link=link or "",
         idempotency_key=delivery.idempotency_key or str(delivery.id),
+        emergency_message=message,
+        owner_name=owner_name,
+        latitude=latitude_text,
+        longitude=longitude_text,
+        maps_url=maps_url,
+        triggered_at=triggered_at,
     )
 
 
@@ -226,6 +304,9 @@ def dispatch_delivery_records(
             message=message,
             location_text=location_text,
             link=link,
+            latitude=alert.latitude,
+            longitude=alert.longitude,
+            triggered_at=alert.triggered_at or now,
         )
         delivery.status = DeliveryStatus.SENDING
         delivery.attempt_count = 1
@@ -348,6 +429,9 @@ def retry_due_deliveries(
             ),
             location_text=location_text,
             link=link,
+            latitude=alert.latitude if alert is not None else None,
+            longitude=alert.longitude if alert is not None else None,
+            triggered_at=(alert.triggered_at if alert is not None else None) or now,
         )
         delivery.status = DeliveryStatus.SENDING
         delivery.attempt_count += 1

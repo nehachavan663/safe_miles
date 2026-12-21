@@ -26,7 +26,7 @@ def test_registration_returns_extended_profile_fields(
 ) -> None:
     body = registered_user
     assert body["phone"] is None
-    assert body["gender"] == "woman"
+    assert body["gender"] is None
     assert body["date_of_birth"] is None
     assert body["role"] == "passenger"
 
@@ -43,7 +43,6 @@ def test_profile_update_persists_extended_fields(
         "/api/v1/users/me",
         json={
             "phone": "+1 (555) 010-4455",
-            "gender": "woman",
             "date_of_birth": "1995-04-12",
         },
         headers=csrf_headers,
@@ -52,14 +51,39 @@ def test_profile_update_persists_extended_fields(
     assert response.status_code == 200
     body = response.json()
     assert body["phone"] == "+15550104455"
-    assert body["gender"] == "woman"
+    assert body["gender"] is None
     assert body["date_of_birth"] == "1995-04-12"
     assert body["email"] == "aarohi@example.com"
 
     stored = db_session.query(User).filter(User.email == "aarohi@example.com").one()
     assert stored.phone == "+15550104455"
-    assert stored.gender == "woman"
+    assert stored.gender is None
     assert stored.date_of_birth == date(1995, 4, 12)
+
+
+def test_profile_update_without_gender_preserves_existing_value(
+    client: TestClient,
+    csrf_headers: dict[str, str],
+    db_session: Session,
+) -> None:
+    response = client.post(
+        "/api/v1/auth/register",
+        json=build_registration(gender="woman"),
+        headers=csrf_headers,
+    )
+    assert response.status_code == 201
+    login(client, csrf_headers)
+
+    update = client.put(
+        "/api/v1/users/me",
+        json={"phone": "+15550104455"},
+        headers=csrf_headers,
+    )
+    assert update.status_code == 200
+    assert update.json()["phone"] == "+15550104455"
+
+    stored = db_session.query(User).filter(User.email == "aarohi@example.com").one()
+    assert stored.gender == "woman"
 
 
 def test_profile_update_can_clear_optional_fields(
@@ -70,13 +94,13 @@ def test_profile_update_can_clear_optional_fields(
     login(client, csrf_headers)
     client.put(
         "/api/v1/users/me",
-        json={"phone": "+15550104455", "gender": "woman"},
+        json={"phone": "+15550104455"},
         headers=csrf_headers,
     )
 
     response = client.put(
         "/api/v1/users/me",
-        json={"phone": None, "gender": None},
+        json={"phone": None},
         headers=csrf_headers,
     )
 

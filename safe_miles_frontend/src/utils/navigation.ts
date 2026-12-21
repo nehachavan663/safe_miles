@@ -96,7 +96,8 @@ export const dashboardNavigation: DashboardNavItem[] = [
   },
   {
     label: 'Settings',
+    to: '/settings',
     icon: SettingsIcon,
-    available: false,
+    available: true,
   },
 ]
