@@ -73,7 +73,6 @@ describe('authentication flows', () => {
     await user.type(screen.getByLabelText('Email address'), 'Aarohi@Example.com')
     await user.type(screen.getByLabelText('Password'), 'StrongPass1!')
     await user.type(screen.getByLabelText('Confirm password'), 'StrongPass1!')
-    await user.selectOptions(screen.getByLabelText('Gender'), 'woman')
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: /create account/i }))
 
@@ -86,7 +85,6 @@ describe('authentication flows', () => {
       email: 'aarohi@example.com',
       password: 'StrongPass1!',
       confirm_password: 'StrongPass1!',
-      gender: 'woman',
       accept_terms: true,
     })
 
@@ -169,7 +167,7 @@ describe('authentication flows', () => {
     expect(window.location.pathname).toBe('/login')
   })
 
-  it('renders profile data supplied by the API', async () => {
+  it('renders profile data supplied by the API without a gender field', async () => {
     authMocks.fetchCurrentUser.mockResolvedValue(testUser)
     window.history.pushState({}, '', '/profile')
     render(<App />)
@@ -181,10 +179,11 @@ describe('authentication flows', () => {
     expect(screen.getByLabelText('Email address')).toHaveValue(
       'aarohi@example.com',
     )
+    expect(screen.queryByLabelText('Gender')).not.toBeInTheDocument()
     expect(screen.getByText(/account member/i)).toBeInTheDocument()
   })
 
-  it('saves profile updates through the API', async () => {
+  it('saves profile updates without changing gender', async () => {
     const user = userEvent.setup()
     authMocks.fetchCurrentUser.mockResolvedValue(testUser)
     authMocks.updateCurrentUser.mockResolvedValue({
@@ -241,8 +240,8 @@ describe('authentication flows', () => {
     ).toHaveAttribute('href', '/trusted-contacts')
   })
 
-  it('shows the full dashboard navigation for any gender', async () => {
-    authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
+  it('shows the full dashboard navigation for authenticated users', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue(testUser)
     window.history.pushState({}, '', '/dashboard')
     render(<App />)
 
@@ -268,11 +267,8 @@ describe('authentication flows', () => {
     ).toHaveAttribute('href', '/trusted-contacts')
   })
 
-  it('opens safety routes for users with no declared gender', async () => {
-    authMocks.fetchCurrentUser.mockResolvedValue({
-      ...testUser,
-      gender: null,
-    })
+  it('opens safety routes for authenticated users', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue(testUser)
     window.history.pushState({}, '', '/safety/sos')
     render(<App />)
 
@@ -282,11 +278,10 @@ describe('authentication flows', () => {
     expect(window.location.pathname).toBe('/safety/sos')
   })
 
-  it('shows the dashboard to admins regardless of gender', async () => {
+  it('shows the dashboard to admins', async () => {
     authMocks.fetchCurrentUser.mockResolvedValue({
       ...testUser,
       role: 'admin',
-      gender: null,
     })
     window.history.pushState({}, '', '/dashboard')
     render(<App />)

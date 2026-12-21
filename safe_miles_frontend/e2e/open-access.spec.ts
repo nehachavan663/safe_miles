@@ -1,42 +1,22 @@
 import { expect, test } from '@playwright/test'
 
-import { register, registerAndLogin, setGender } from './support/registration.js'
+import { register, registerAndLogin } from './support/registration.js'
 
-test('registration accepts every supported gender', async ({ page }) => {
+test('registration works without a gender field', async ({ page }) => {
   const suffix = Date.now().toString().slice(-7)
-  const genders = [
-    { value: 'woman', code: 'w', label: 'Woman' },
-    { value: 'man', code: 'm', label: 'Man' },
-    { value: 'non_binary', code: 'n', label: 'Non-binary' },
-    { value: 'prefer_not_to_say', code: 'p', label: 'Undisclosed' },
-  ] as const
-
-  for (const gender of genders) {
-    await register(page, {
-      fullName: `Registration ${gender.label} ${suffix}`,
-      username: `registration.${gender.code}${suffix}`,
-      email: `registration.${gender.code}${suffix}@example.com`,
-      gender: gender.value,
-    })
-
-    await expect(page).toHaveURL(/\/login$/)
-    await expect(page.getByText(/available only to women/i)).toHaveCount(0)
-  }
-})
-
-test('registration works without a declared gender', async ({ page }) => {
-  const suffix = Date.now().toString().slice(-7)
-  const email = `registration.optional${suffix}@example.com`
+  const email = `registration.none${suffix}@example.com`
 
   await register(page, {
     fullName: `Registration Optional ${suffix}`,
     username: `registration.optional${suffix}`,
     email,
   })
+
   await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByText(/available only to women/i)).toHaveCount(0)
 })
 
-test('any gender can open ride and safety features after a profile edit', async ({
+test('profile editing and ride and safety features work without a gender field', async ({
   page,
 }) => {
   const suffix = Date.now().toString().slice(-7)
@@ -46,9 +26,17 @@ test('any gender can open ride and safety features after a profile edit', async 
     fullName: `Open Access Rider ${suffix}`,
     username: `open.access${suffix}`,
     email,
-    gender: 'woman',
   })
-  await setGender(page, 'man')
+
+  await page.goto('/profile')
+  await expect(
+    page.getByRole('heading', { name: 'Profile details' }),
+  ).toBeVisible()
+  await expect(page.locator('#gender')).toHaveCount(0)
+
+  await page.locator('#phone').fill(`+1555${suffix}`)
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page).toHaveURL(/\/rides$/)
 
   await page.goto('/rides/offer')
   await expect(

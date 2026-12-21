@@ -8,22 +8,27 @@ import {
   ArrowRightIcon,
   MapPinIcon,
   PhoneIcon,
+  PlusCircleIcon,
   ShieldIcon,
   UsersIcon,
   XIcon,
 } from '../components/Icons'
+import { TextField } from '../components/TextField'
 import { useToast } from '../hooks/useToast'
 import { getApiErrorMessage } from '../services/api'
 import {
   createEmergencyAlert,
+  createTrustedContact,
   fetchActiveEmergencyAlert,
   fetchEmergencyAlertDeliveries,
   fetchEmergencyAlertLocation,
+  fetchMyEmergencyAlerts,
   fetchTrustedContacts,
   resolveEmergencyAlert,
 } from '../services/safety'
 import { fetchTrips } from '../services/trips'
 import type {
+  EmergencyAlert,
   EmergencyAlertDetail,
   EmergencyAlertResponse,
   SosDeliveryRecord,
@@ -34,6 +39,12 @@ import type {
 } from '../types'
 import { formatDateTime } from '../utils/format'
 import { GPS_CONFIG } from '../utils/gpsConfig'
+import {
+  normalizeFullName,
+  validateEmail,
+  validateFullName,
+  validatePhone,
+} from '../utils/validation'
 
 interface SosPosition {
   latitude: number
@@ -72,7 +83,7 @@ function tripLabel(trip: Trip): string {
   )}`
 }
 
-function deliveryLabel(status: SosDeliveryStatus): string {
+function deliveryLabel(status: string): string {
   return status.replaceAll('_', ' ').replace(/^./, (value) => value.toUpperCase())
 }
 
@@ -124,6 +135,13 @@ export default function SosEmergency() {
   const [resolving, setResolving] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [locationError, setLocationError] = useState('')
+  const [history, setHistory] = useState<EmergencyAlert[]>([])
+  const [showAddContact, setShowAddContact] = useState(false)
+  const [contactName, setContactName] = useState('')
+  const [contactPhone, setContactPhone] = useState('')
+  const [contactEmail, setContactEmail] = useState('')
+  const [contactError, setContactError] = useState('')
+  const [addingContact, setAddingContact] = useState(false)
 
   const activeTrips = useMemo(
     () => trips.filter((trip) => trip.status === 'in_progress'),
@@ -140,12 +158,22 @@ export default function SosEmergency() {
     }
   }, [])
 
+  const loadHistory = useCallback(async () => {
+    try {
+      setHistory(await fetchMyEmergencyAlerts())
+    } catch {
+      setHistory([])
+    }
+  }, [])
+
   useEffect(() => {
     void Promise.resolve().then(async () => {
-      const [contactsResult, tripsResult] = await Promise.allSettled([
-        fetchTrustedContacts(),
-        fetchTrips(),
-      ])
+      const [contactsResult, tripsResult, historyResult] =
+        await Promise.allSettled([
+          fetchTrustedContacts(),
+          fetchTrips(),
+          fetchMyEmergencyAlerts(),
+        ])
       if (contactsResult.status === 'fulfilled') {
         setContacts(contactsResult.value)
       }
@@ -155,6 +183,9 @@ export default function SosEmergency() {
           (trip) => trip.status === 'in_progress',
         )
         setRideId((current) => current || inProgress[0]?.id || '')
+      }
+      if (historyResult.status === 'fulfilled') {
+        setHistory(historyResult.value)
       }
       await loadActiveAlert()
     })
@@ -169,18 +200,34 @@ export default function SosEmergency() {
   }, [activeAlert, loadActiveAlert])
 
   useEffect(() => {
-    if (!confirming && resolveTarget === null) return
+    if (!confirming && resolveTarget === null && !showAddContact) return
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || sending || resolving) return
+      if (
+        event.key !== 'Escape' ||
+        sending ||
+        resolving ||
+        addingContact
+      ) {
+        return
+      }
       if (resolveTarget !== null) {
         setResolveTarget(null)
+      } else if (showAddContact) {
+        setShowAddContact(false)
       } else {
         setConfirming(false)
       }
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [confirming, resolveTarget, resolving, sending])
+  }, [
+    confirming,
+    resolveTarget,
+    resolving,
+    sending,
+    showAddContact,
+    addingContact,
+  ])
 
   async function handleUseLocation() {
     setLocating(true)
@@ -196,6 +243,53 @@ export default function SosEmergency() {
       )
     } finally {
       setLocating(false)
+    }
+  }
+
+  async function handleAddContact(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (addingContact) return
+
+    const nameError = validateFullName(contactName)
+    const phoneError = contactPhone.trim()
+      ? validatePhone(contactPhone)
+      : 'Phone number is required.'
+    const emailError = contactEmail.trim()
+      ? validateEmail(contactEmail)
+      : undefined
+    const validationError = nameError ?? phoneError ?? emailError
+    if (validationError) {
+      setContactError(validationError)
+      return
+    }
+
+    setAddingContact(true)
+    setContactError('')
+    try {
+      const contact = await createTrustedContact({
+        name: normalizeFullName(contactName),
+        phone: contactPhone.trim(),
+        email: contactEmail.trim() || null,
+        relationship: null,
+        is_primary: contacts.length === 0,
+      })
+      setContacts((current) => [
+        ...current.map((item) =>
+          contact.is_primary ? { ...item, is_primary: false } : item,
+        ),
+        contact,
+      ])
+      setShowAddContact(false)
+      setContactName('')
+      setContactPhone('')
+      setContactEmail('')
+      notify('Trusted contact added.', 'success')
+    } catch (addError) {
+      setContactError(
+        getApiErrorMessage(addError, 'Could not add this contact.'),
+      )
+    } finally {
+      setAddingContact(false)
     }
   }
 
@@ -215,12 +309,12 @@ export default function SosEmergency() {
       setConfirming(false)
       setMessage('')
       notify('SOS alert sent.', 'success')
-      await loadActiveAlert()
+      await Promise.all([loadActiveAlert(), loadHistory()])
     } catch (sendError) {
       const text = getApiErrorMessage(sendError, 'We could not send your SOS alert.')
       setError(text)
       notify(text, 'error')
-      await loadActiveAlert()
+      await Promise.all([loadActiveAlert(), loadHistory()])
     } finally {
       setSending(false)
     }
@@ -237,6 +331,7 @@ export default function SosEmergency() {
         status === 'resolved' ? 'SOS alert resolved.' : 'SOS alert marked as a false alarm.',
         'success',
       )
+      await loadHistory()
     } catch (resolveError) {
       setError(
         getApiErrorMessage(resolveError, 'We could not update this alert.'),
@@ -277,6 +372,14 @@ export default function SosEmergency() {
     lastResponse?.deliveries ?? activeAlert?.deliveries ?? []
   const visibleLocation: SosLocationInfo | null = activeAlert?.location ?? null
   const noticeMode = lastResponse?.delivery_mode ?? activeAlert?.delivery_mode ?? 'disabled'
+  const excludedHistoryIds = new Set(
+    [activeAlert?.alert.id, lastResponse?.alert.id].filter(
+      (id): id is string => Boolean(id),
+    ),
+  )
+  const recentAlerts = history
+    .filter((item) => !excludedHistoryIds.has(item.id))
+    .slice(0, 5)
 
   return (
     <section className="sos-page">
@@ -423,11 +526,19 @@ export default function SosEmergency() {
                     </p>
                   </div>
                 </div>
-                {contacts.length === 0 ? (
+                <div className="u-flex u-flex-wrap u-gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setShowAddContact(true)}
+                  >
+                    <PlusCircleIcon width={14} height={14} />
+                    Add contact
+                  </button>
                   <Link className="btn btn-secondary btn-sm" to="/trusted-contacts">
-                    Add contacts <ArrowRightIcon width={14} height={14} />
+                    Manage contacts <ArrowRightIcon width={14} height={14} />
                   </Link>
-                ) : null}
+                </div>
               </div>
 
               <div className="sos-readiness-item">
@@ -578,6 +689,48 @@ export default function SosEmergency() {
         </section>
       ) : null}
 
+      {recentAlerts.length > 0 ? (
+        <section className="card" aria-labelledby="sos-history-title">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title" id="sos-history-title">
+                Recent SOS alerts
+              </h2>
+              <p className="card-description">
+                Your saved emergency history, newest first.
+              </p>
+            </div>
+            <span className="badge badge-neutral">{history.length} total</span>
+          </div>
+          <ul className="sos-delivery-list u-mt-5">
+            {recentAlerts.map((item) => (
+              <li key={item.id} className="sos-delivery-row">
+                <div>
+                  <strong>{item.message ?? 'No message provided'}</strong>
+                  <p className="field-hint">
+                    {formatDateTime(item.triggered_at)} ·{' '}
+                    {item.latitude !== null && item.longitude !== null
+                      ? `${item.latitude}, ${item.longitude}`
+                      : 'No location attached'}
+                  </p>
+                </div>
+                <span
+                  className={`badge ${
+                    item.status === 'active'
+                      ? 'badge-error'
+                      : item.status === 'resolved'
+                        ? 'badge-live'
+                        : 'badge-neutral'
+                  }`}
+                >
+                  {deliveryLabel(item.status)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {confirming ? (
         <div
           className="modal"
@@ -701,6 +854,103 @@ export default function SosEmergency() {
                 )}
               </button>
             </div>
+          </div>
+        </div>
+      ) : null}
+
+      {showAddContact ? (
+        <div
+          className="modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sos-contact-title"
+        >
+          <div className="modal-panel sos-confirm-panel">
+            <div className="sos-confirm-header">
+              <h2 className="modal-title" id="sos-contact-title">
+                Add a trusted contact
+              </h2>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Close contact form"
+                onClick={() => setShowAddContact(false)}
+                disabled={addingContact}
+              >
+                <XIcon width={18} height={18} />
+              </button>
+            </div>
+            <form
+              className="form-stack u-mt-5"
+              onSubmit={handleAddContact}
+              noValidate
+            >
+              {contactError ? <Alert variant="error">{contactError}</Alert> : null}
+              <TextField
+                id="sos-contact-name"
+                label="Contact name"
+                value={contactName}
+                onChange={(event) => {
+                  setContactName(event.target.value)
+                  setContactError('')
+                }}
+                autoComplete="name"
+                disabled={addingContact}
+              />
+              <TextField
+                id="sos-contact-phone"
+                label="Phone number"
+                value={contactPhone}
+                onChange={(event) => {
+                  setContactPhone(event.target.value)
+                  setContactError('')
+                }}
+                placeholder="+91 98765 43210"
+                autoComplete="tel"
+                disabled={addingContact}
+              />
+              <TextField
+                id="sos-contact-email"
+                label="Email address (optional)"
+                type="email"
+                value={contactEmail}
+                onChange={(event) => {
+                  setContactEmail(event.target.value)
+                  setContactError('')
+                }}
+                autoComplete="email"
+                disabled={addingContact}
+              />
+              <p className="field-hint">
+                {contacts.length === 0
+                  ? 'This contact will be marked as your primary contact.'
+                  : 'You can change your primary contact from the Trusted Contacts page.'}
+              </p>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowAddContact(false)}
+                  disabled={addingContact}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={addingContact}
+                >
+                  {addingContact ? (
+                    <>
+                      <span className="spinner" aria-hidden="true" />
+                      Saving…
+                    </>
+                  ) : (
+                    'Save contact'
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       ) : null}

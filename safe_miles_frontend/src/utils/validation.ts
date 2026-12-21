@@ -4,7 +4,6 @@ export interface RegisterFormValues {
   email: string
   password: string
   confirmPassword: string
-  gender: string
   acceptTerms: boolean
 }
 
@@ -18,13 +17,6 @@ export type FieldErrors<T> = Partial<Record<keyof T, string>>
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const USERNAME_PATTERN = /^[a-z0-9_.]{3,30}$/i
 const PHONE_PATTERN = /^\+?[0-9]{7,20}$/
-
-export const GENDER_OPTIONS = [
-  { value: 'woman', label: 'Woman' },
-  { value: 'man', label: 'Man' },
-  { value: 'non_binary', label: 'Non-binary' },
-  { value: 'prefer_not_to_say', label: 'Prefer not to say' },
-]
 
 export function normalizeEmail(value: string): string {
   return value.trim().toLowerCase()

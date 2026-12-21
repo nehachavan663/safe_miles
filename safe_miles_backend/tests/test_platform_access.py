@@ -19,9 +19,7 @@ def register_and_login(
     gender: object = "woman",
 ) -> None:
     payload = build_registration(email=email, username=username)
-    if gender is None:
-        payload.pop("gender")
-    else:
+    if gender is not None:
         payload["gender"] = gender
 
     response = client.post(
@@ -66,7 +64,7 @@ def test_every_registered_user_can_access_protected_features(
         assert response.status_code == 200, (path, response.text)
 
 
-def test_profile_email_and_gender_remain_editable(
+def test_profile_updates_and_rides_remain_accessible_without_gender(
     client: TestClient,
     csrf_headers: dict[str, str],
 ) -> None:
@@ -78,22 +76,15 @@ def test_profile_email_and_gender_remain_editable(
         gender="woman",
     )
 
-    cleared = client.put(
+    updated = client.put(
         "/api/v1/users/me",
-        json={"gender": None},
+        json={"phone": "+15550104455"},
         headers=csrf_headers,
     )
-    assert cleared.status_code == 200, cleared.text
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["phone"] == "+15550104455"
+    assert updated.json()["gender"] == "woman"
 
-    assert client.get("/api/v1/rides").status_code == 200
-
-    restored = client.put(
-        "/api/v1/users/me",
-        json={"gender": "man"},
-        headers=csrf_headers,
-    )
-    assert restored.status_code == 200, restored.text
-    assert restored.json()["gender"] == "man"
     assert client.get("/api/v1/rides").status_code == 200
 
 

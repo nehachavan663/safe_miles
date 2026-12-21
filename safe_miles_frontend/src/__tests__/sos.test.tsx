@@ -346,4 +346,58 @@ describe('SOS emergency page', () => {
         .length,
     ).toBeGreaterThan(0)
   })
+
+  it('quick-adds a trusted contact from the SOS page', async () => {
+    const user = userEvent.setup()
+    safetyMocks.createTrustedContact.mockResolvedValue({
+      ...contact,
+      id: 'contact-2',
+      name: 'Ravi Sharma',
+      phone: '+919876543211',
+      email: null,
+      relationship: null,
+      is_primary: false,
+    })
+    window.history.pushState({}, '', '/safety/sos')
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /sos emergency/i })
+    await user.click(screen.getByRole('button', { name: /add contact/i }))
+
+    await user.type(screen.getByLabelText(/contact name/i), '  Ravi   Sharma ')
+    await user.type(screen.getByLabelText(/phone number/i), '+91 98765 43211')
+    await user.click(screen.getByRole('button', { name: /save contact/i }))
+
+    await waitFor(() =>
+      expect(safetyMocks.createTrustedContact).toHaveBeenCalledWith({
+        name: 'Ravi Sharma',
+        phone: '+91 98765 43211',
+        email: null,
+        relationship: null,
+        is_primary: false,
+      }),
+    )
+    expect(await screen.findByText(/trusted contact added/i)).toBeInTheDocument()
+  })
+
+  it('shows saved SOS alert history', async () => {
+    safetyMocks.fetchMyEmergencyAlerts.mockResolvedValue([
+      {
+        ...alert,
+        id: 'alert-history',
+        message: 'Earlier emergency near the station',
+        status: 'resolved',
+        triggered_at: '2026-11-20T10:00:00Z',
+      },
+    ])
+    window.history.pushState({}, '', '/safety/sos')
+    render(<App />)
+
+    expect(
+      await screen.findByRole('heading', { name: /recent sos alerts/i }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/earlier emergency near the station/i),
+    ).toBeInTheDocument()
+  })
 })

@@ -10,7 +10,6 @@ import {
 
 import {
   registerAndLogin,
-  setGender,
 } from './support/registration.js'
 
 const BASE_URL = 'http://127.0.0.1:5173'
@@ -663,13 +662,11 @@ test.describe.serial('complete two-account two-way verification', () => {
       username: `user.a.e2e${suffix}`,
       email: `user.a.e2e${suffix}@example.com`,
     })
-    await setGender(pageA, 'woman')
     await registerAndLogin(pageB, {
       fullName: nameB,
       username: `user.b.e2e${suffix}`,
       email: `user.b.e2e${suffix}@example.com`,
     })
-    await setGender(pageB, 'woman')
 
     const routeA = withPlate(ROUTE_A, `A${suffix}`)
     routeA.departure = localDepartureInMinutes(120)
@@ -888,13 +885,11 @@ test('Test C - rejection, withdrawal, and confirmed cancellation restore seats',
       username: `test.c.driver${suffix}`,
       email: `test.c.driver${suffix}@example.com`,
     })
-    await setGender(driverPage, 'woman')
     await registerAndLogin(passengerPage, {
       fullName: passengerName,
       username: `test.c.passenger${suffix}`,
       email: `test.c.passenger${suffix}@example.com`,
     })
-    await setGender(passengerPage, 'woman')
 
     const route = withPlate(ROUTE_A, `C${suffix}`)
     route.departure = localDepartureInMinutes(120)
@@ -1003,19 +998,16 @@ test('Test D - security and overbooking protections hold in the real stack', asy
       username: `test.d.driver${suffix}`,
       email: `test.d.driver${suffix}@example.com`,
     })
-    await setGender(driverPage, 'woman')
     await registerAndLogin(passengerPage, {
       fullName: passengerName,
       username: `test.d.passenger${suffix}`,
       email: `test.d.passenger${suffix}@example.com`,
     })
-    await setGender(passengerPage, 'woman')
     await registerAndLogin(thirdPage, {
       fullName: thirdName,
       username: `test.d.third${suffix}`,
       email: `test.d.third${suffix}@example.com`,
     })
-    await setGender(thirdPage, 'woman')
 
     const openRoute = withPlate(ROUTE_A, `D${suffix}`)
     openRoute.departure = localDepartureInMinutes(120)
@@ -1143,13 +1135,11 @@ test('Test F - two-account trip lifecycle and permission restrictions', async ({
       username: `trip.f.driver${suffix}`,
       email: `trip.f.driver${suffix}@example.com`,
     })
-    await setGender(driverPage, 'woman')
     await registerAndLogin(passengerPage, {
       fullName: passengerName,
       username: `trip.f.passenger${suffix}`,
       email: `trip.f.passenger${suffix}@example.com`,
     })
-    await setGender(passengerPage, 'woman')
 
     const route = withPlate(ROUTE_A, `T${suffix}`)
     route.departure = localDepartureInMinutes(10)
@@ -1284,13 +1274,11 @@ test('cancelled and completed rides reject new requests in the real stack', asyn
       username: `restrict.driver${suffix}`,
       email: `restrict.driver${suffix}@example.com`,
     })
-    await setGender(driverPage, 'woman')
     await registerAndLogin(passengerPage, {
       fullName: passengerName,
       username: `restrict.passenger${suffix}`,
       email: `restrict.passenger${suffix}@example.com`,
     })
-    await setGender(passengerPage, 'woman')
 
     const completedRoute = withPlate(ROUTE_A, `C${suffix}`)
     completedRoute.departure = localDepartureInMinutes(10)
@@ -1300,11 +1288,6 @@ test('cancelled and completed rides reject new requests in the real stack', asyn
     await expectRideMatch(passengerPage, completedRoute, driverName, 3)
     await sendJoinRequest(passengerPage, completedRoute, driverName)
     await approveRequest(driverPage, passengerName, completedRoute)
-
-    await passengerPage.goto('/profile')
-    await passengerPage.locator('#gender').selectOption('man')
-    await passengerPage.getByRole('button', { name: 'Save changes' }).click()
-    await expect(passengerPage.getByText('Saved')).toBeVisible()
 
     await startAndCompleteTrip(driverPage, completedRoute)
     await expectApiError(
@@ -1330,7 +1313,7 @@ test('cancelled and completed rides reject new requests in the real stack', asyn
   }
 })
 
-test('any gender can use ride and safety features across the UI and API', async ({
+test('ride and safety features work without an account gender', async ({
   browser,
 }) => {
   const suffix = `w${Date.now().toString().slice(-7)}`
@@ -1356,7 +1339,6 @@ test('any gender can use ride and safety features across the UI and API', async 
       username: `open.rider${suffix}`,
       email: `open.rider${suffix}@example.com`,
     })
-    await setGender(passengerPage, 'man')
 
     const route = withPlate(ROUTE_A, `W${suffix}`)
     const rideId = await publishRide(driverPage, route)
@@ -1461,13 +1443,11 @@ test('ride discovery separates ranked, nearby and unrelated rides across account
       username: `discovery.driver${suffix}`,
       email: `discovery.driver${suffix}@example.com`,
     })
-    await setGender(driverPage, 'woman')
     await registerAndLogin(passengerPage, {
       fullName: passengerName,
       username: `discovery.passenger${suffix}`,
       email: `discovery.passenger${suffix}@example.com`,
     })
-    await setGender(passengerPage, 'woman')
 
     await publishRide(driverPage, exactRoute)
     await publishRide(driverPage, pickupNearbyRoute)

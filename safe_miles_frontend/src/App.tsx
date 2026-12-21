@@ -21,6 +21,7 @@ import Ratings from './pages/Ratings'
 import Register from './pages/Register'
 import RideRequests from './pages/RideRequests'
 import SafetyCenter from './pages/SafetyCenter'
+import Settings from './pages/Settings'
 import SosEmergency from './pages/SosEmergency'
 import TrustedContacts from './pages/TrustedContacts'
 import Welcome from './pages/Welcome'
@@ -61,6 +62,7 @@ export default function App() {
                 { path: '/safety', element: <SafetyCenter /> },
                 { path: '/safety/sos', element: <SosEmergency /> },
                 { path: '/trusted-contacts', element: <TrustedContacts /> },
+                { path: '/settings', element: <Settings /> },
               ],
             },
           ],

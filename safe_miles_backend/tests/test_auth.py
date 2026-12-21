@@ -27,7 +27,7 @@ def test_successful_registration(
     body = response.json()
     assert body["email"] == "aarohi@example.com"
     assert body["username"] == "aarohi.sharma"
-    assert body["gender"] == "woman"
+    assert body["gender"] is None
     assert body["role"] == "passenger"
     assert body["is_active"] is True
     assert body["created_at"]
@@ -35,7 +35,7 @@ def test_successful_registration(
     assert "password_hash" not in body
 
     stored = db_session.query(User).filter(User.email == "aarohi@example.com").one()
-    assert stored.gender == "woman"
+    assert stored.gender is None
     assert stored.password_hash != registration_payload["password"]
     assert stored.password_hash.startswith("$argon2")
     assert verify_password(str(registration_payload["password"]), stored.password_hash)
@@ -129,12 +129,9 @@ def test_registration_without_gender_succeeds(
     client: TestClient,
     csrf_headers: dict[str, str],
 ) -> None:
-    payload = build_registration()
-    payload.pop("gender")
-
     response = client.post(
         "/api/v1/auth/register",
-        json=payload,
+        json=build_registration(),
         headers=csrf_headers,
     )
 
@@ -146,7 +143,7 @@ def test_registration_without_gender_succeeds(
     "gender",
     ["woman", "man", "non_binary", "prefer_not_to_say"],
 )
-def test_registration_accepts_every_supported_gender(
+def test_registration_accepts_optional_legacy_gender_values(
     client: TestClient,
     csrf_headers: dict[str, str],
     gender: str,

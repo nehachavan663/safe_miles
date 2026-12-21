@@ -57,7 +57,6 @@ def build_registration(**overrides: object) -> dict[str, object]:
         "email": "aarohi@example.com",
         "password": "StrongPass1!",
         "confirm_password": "StrongPass1!",
-        "gender": "woman",
         "accept_terms": True,
     }
     payload.update(overrides)

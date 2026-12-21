@@ -13,6 +13,7 @@ from app.models.safety_report import SafetyReport
 from app.models.trip_location import TripLocation
 from app.models.trusted_contact import TrustedContact
 from app.models.user import User
+from app.models.user_preference import UserPreference
 from app.models.verification import VerificationSubmission
 
 __all__ = [
@@ -31,5 +32,6 @@ __all__ = [
     "TripLocation",
     "TrustedContact",
     "User",
+    "UserPreference",
     "VerificationSubmission",
 ]

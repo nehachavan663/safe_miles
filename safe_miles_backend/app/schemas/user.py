@@ -16,7 +16,6 @@ from app.models.enums import UserRole
 
 USERNAME_PATTERN = re.compile(r"^[a-z0-9_.]{3,30}$")
 PHONE_PATTERN = re.compile(r"^\+?[0-9]{7,20}$")
-GENDERS = frozenset({"woman", "man", "non_binary", "prefer_not_to_say"})
 
 
 def normalize_email(value: str) -> str:
@@ -34,10 +33,6 @@ def normalize_full_name(value: str) -> str:
 def normalize_phone(value: str) -> str:
     digits = re.sub(r"[\s().-]", "", value.strip())
     return digits
-
-
-def normalize_gender(value: str) -> str:
-    return value.strip().lower()
 
 
 class UserRegister(BaseModel):
@@ -82,18 +77,6 @@ class UserRegister(BaseModel):
     def validate_password(cls, value: str) -> str:
         validate_password_strength(value)
         return value
-
-    @field_validator("gender")
-    @classmethod
-    def validate_gender(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        normalized = normalize_gender(value)
-        if not normalized:
-            return None
-        if normalized not in GENDERS:
-            raise ValueError("Gender must be one of: woman, man, non_binary, prefer_not_to_say.")
-        return normalized
 
     @field_validator("accept_terms")
     @classmethod
@@ -169,18 +152,6 @@ class UserUpdate(BaseModel):
             )
         return normalized
 
-    @field_validator("gender")
-    @classmethod
-    def validate_gender(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        normalized = normalize_gender(value)
-        if not normalized:
-            return None
-        if normalized not in GENDERS:
-            raise ValueError("Gender must be one of: woman, man, non_binary, prefer_not_to_say.")
-        return normalized
-
     @field_validator("date_of_birth")
     @classmethod
     def validate_date_of_birth(cls, value: date | None) -> date | None:
@@ -195,6 +166,38 @@ class UserUpdate(BaseModel):
         if age > 120:
             raise ValueError("Enter a valid date of birth.")
         return value
+
+
+class EmailChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    new_email: EmailStr = Field(max_length=255)
+    current_password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("new_email")
+    @classmethod
+    def validate_new_email(cls, value: EmailStr) -> str:
+        return normalize_email(str(value))
+
+
+class PasswordChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        validate_password_strength(value)
+        return value
+
+    @model_validator(mode="after")
+    def passwords_match(self) -> "PasswordChangeRequest":
+        if self.new_password != self.confirm_password:
+            raise ValueError("Passwords do not match.")
+        return self
 
 
 class UserRead(BaseModel):

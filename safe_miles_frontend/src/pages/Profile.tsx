@@ -16,7 +16,6 @@ import { useAuth } from '../hooks/useAuth'
 import { getApiErrorMessage } from '../services/api'
 import { formatDate, getInitials } from '../utils/format'
 import {
-  GENDER_OPTIONS,
   normalizeFullName,
   normalizeUsername,
   validateDateOfBirth,
@@ -29,7 +28,6 @@ interface ProfileFormValues {
   fullName: string
   username: string
   phone: string
-  gender: string
   dateOfBirth: string
 }
 
@@ -47,7 +45,6 @@ export default function Profile() {
     fullName: user?.full_name ?? '',
     username: user?.username ?? '',
     phone: user?.phone ?? '',
-    gender: user?.gender ?? '',
     dateOfBirth: user?.date_of_birth ?? '',
   })
   const [errors, setErrors] = useState<ProfileFormErrors>({})
@@ -63,7 +60,6 @@ export default function Profile() {
     values.fullName !== user.full_name ||
     values.username !== user.username ||
     values.phone !== (user.phone ?? '') ||
-    values.gender !== (user.gender ?? '') ||
     values.dateOfBirth !== (user.date_of_birth ?? '')
   const initials = getInitials(user.full_name)
   const roleLabel = user.role === 'admin' ? 'Administrator' : 'Account member'
@@ -128,7 +124,6 @@ export default function Profile() {
         full_name: string
         username: string
         phone?: string | null
-        gender?: string | null
         date_of_birth?: string | null
       } = {
         full_name: normalizeFullName(values.fullName),
@@ -137,9 +132,6 @@ export default function Profile() {
 
       if (values.phone !== (user?.phone ?? '')) {
         payload.phone = values.phone.trim() ? values.phone.trim() : null
-      }
-      if (values.gender !== (user?.gender ?? '')) {
-        payload.gender = values.gender || null
       }
       if (values.dateOfBirth !== (user?.date_of_birth ?? '')) {
         payload.date_of_birth = values.dateOfBirth || null
@@ -150,7 +142,6 @@ export default function Profile() {
         fullName: updated.full_name,
         username: updated.username,
         phone: updated.phone ?? '',
-        gender: updated.gender ?? '',
         dateOfBirth: updated.date_of_birth ?? '',
       })
       setSuccessMessage('Your profile has been updated.')
@@ -275,52 +266,30 @@ export default function Profile() {
               )}
             </div>
 
-            <div className="form-grid">
-              <div className="field">
-                <label className="field-label" htmlFor="gender">
-                  Gender
-                </label>
-                <select
-                  id="gender"
-                  className="field-input"
-                  value={values.gender}
-                  onChange={(event) => setField('gender', event.target.value)}
-                  disabled={isSaving}
-                >
-                  <option value="">Select gender</option>
-                  {GENDER_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="field">
-                <label className="field-label" htmlFor="date-of-birth">
-                  Date of birth
-                </label>
-                <input
-                  id="date-of-birth"
-                  type="date"
-                  autoComplete="bday"
-                  className={`field-input${errors.dateOfBirth ? ' has-error' : ''}`.trim()}
-                  value={values.dateOfBirth}
-                  onChange={(event) =>
-                    setField('dateOfBirth', event.target.value)
-                  }
-                  onBlur={() => validateField('dateOfBirth')}
-                  disabled={isSaving}
-                  aria-invalid={errors.dateOfBirth ? 'true' : undefined}
-                />
-                {errors.dateOfBirth ? (
-                  <p className="field-error">{errors.dateOfBirth}</p>
-                ) : (
-                  <p className="field-hint">
-                    Optional. You must be at least 18 to travel with Safe Miles.
-                  </p>
-                )}
-              </div>
+            <div className="field">
+              <label className="field-label" htmlFor="date-of-birth">
+                Date of birth
+              </label>
+              <input
+                id="date-of-birth"
+                type="date"
+                autoComplete="bday"
+                className={`field-input${errors.dateOfBirth ? ' has-error' : ''}`.trim()}
+                value={values.dateOfBirth}
+                onChange={(event) =>
+                  setField('dateOfBirth', event.target.value)
+                }
+                onBlur={() => validateField('dateOfBirth')}
+                disabled={isSaving}
+                aria-invalid={errors.dateOfBirth ? 'true' : undefined}
+              />
+              {errors.dateOfBirth ? (
+                <p className="field-error">{errors.dateOfBirth}</p>
+              ) : (
+                <p className="field-hint">
+                  Optional. You must be at least 18 to travel with Safe Miles.
+                </p>
+              )}
             </div>
 
             <TextField
@@ -330,7 +299,7 @@ export default function Profile() {
               value={user.email}
               readOnly
               disabled
-              hint="Email changes are disabled to keep your account secure."
+              hint="Email changes are managed from the Settings page."
               endAdornment={<LockIcon width={16} height={16} />}
             />
 

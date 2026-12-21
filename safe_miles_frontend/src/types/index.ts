@@ -26,7 +26,6 @@ export interface User {
   username: string
   email: string
   phone?: string | null
-  gender?: string | null
   date_of_birth?: string | null
   role: UserRole
   is_active: boolean
@@ -40,7 +39,6 @@ export interface RegisterPayload {
   email: string
   password: string
   confirm_password: string
-  gender?: string | null
   accept_terms: boolean
 }
 
@@ -53,8 +51,27 @@ export interface UpdateProfilePayload {
   full_name?: string
   username?: string
   phone?: string | null
-  gender?: string | null
   date_of_birth?: string | null
+}
+
+export interface UserPreferences {
+  booking_notifications: boolean
+  ride_notifications: boolean
+  trip_notifications: boolean
+  allow_trip_location_sharing: boolean
+}
+
+export type UserPreferencesUpdate = Partial<UserPreferences>
+
+export interface EmailChangePayload {
+  new_email: string
+  current_password: string
+}
+
+export interface PasswordChangePayload {
+  current_password: string
+  new_password: string
+  confirm_password: string
 }
 
 export interface CsrfResponse {

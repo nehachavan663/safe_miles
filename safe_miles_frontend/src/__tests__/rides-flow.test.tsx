@@ -1571,8 +1571,8 @@ describe('ride discovery and offering', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('lets any gender publish a ride with a women-only preference', async () => {
-    authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
+  it('lets any authenticated user publish a ride with a women-only preference', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue(testUser)
     window.history.pushState({}, '', '/rides/offer')
     render(<App />)
 
@@ -1586,8 +1586,8 @@ describe('ride discovery and offering', () => {
     expect(rideMocks.createRide).not.toHaveBeenCalled()
   })
 
-  it('lets any gender search rides and filter by women-only preference', async () => {
-    authMocks.fetchCurrentUser.mockResolvedValue({ ...testUser, gender: 'man' })
+  it('lets any authenticated user search rides and filter by women-only preference', async () => {
+    authMocks.fetchCurrentUser.mockResolvedValue(testUser)
     window.history.pushState({}, '', '/rides')
     render(<App />)
 

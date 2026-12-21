@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from app.models.safety_report import SafetyReport
     from app.models.trip_location import TripLocation
     from app.models.trusted_contact import TrustedContact
+    from app.models.user_preference import UserPreference
     from app.models.verification import VerificationSubmission
 
 
@@ -66,6 +67,11 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     trusted_contacts: Mapped[list["TrustedContact"]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
+    )
+    preferences: Mapped["UserPreference | None"] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        uselist=False,
     )
     trip_locations: Mapped[list["TripLocation"]] = relationship(
         back_populates="user",

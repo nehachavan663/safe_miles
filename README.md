@@ -13,8 +13,10 @@ complete trips; participants can manage and track active, upcoming and completed
 journeys in Ride Requests and the Safety Center. The frontend includes OSM
 location search with independent pickup/destination map pins, a vehicle
 make/model selector, a Leaflet map picker and ranked match results. In-app SOS
-alerts, emergency contact management and trip location sharing are supported in
-the Safety Center.
+alerts, trusted emergency contacts, trip location sharing, safety reports, user
+notification/privacy preferences and account email/password settings are
+supported. SOS delivery supports disabled, mock, sandbox and live provider
+modes; mock mode simulates SMS/email without sending anything.
 
 ## Stack
 
@@ -140,6 +142,10 @@ Backend endpoints:
 | POST   | `/api/v1/auth/logout` | End the session                   |
 | GET    | `/api/v1/users/me` | Read the current profile             |
 | PUT    | `/api/v1/users/me` | Update profile and optional safety details |
+| PUT    | `/api/v1/users/me/email` | Change email after verifying the current password |
+| PUT    | `/api/v1/users/me/password` | Change password after verifying the current password |
+| GET    | `/api/v1/settings/preferences` | Read notification and privacy preferences |
+| PUT    | `/api/v1/settings/preferences` | Update notification and privacy preferences |
 | POST   | `/api/v1/rides` | Publish a ride |
 | GET    | `/api/v1/rides` | Search upcoming scheduled rides |
 | POST   | `/api/v1/rides/matches` | Rank compatible rides for the authenticated passenger |
@@ -161,6 +167,25 @@ Backend endpoints:
 | GET | `/api/v1/trips/{ride_id}` | Read trip details (participants only) |
 | POST | `/api/v1/trips/{ride_id}/start` | Start a trip (driver only) |
 | POST | `/api/v1/trips/{ride_id}/complete` | Complete a started trip (driver only) |
+| GET | `/api/v1/trips/{ride_id}/locations` | Trip location history for participants |
+| GET | `/api/v1/trips/{ride_id}/locations/latest` | Latest location per participant |
+| POST | `/api/v1/trips/{ride_id}/locations` | Share a trip location (respects privacy preference) |
+| GET | `/api/v1/trusted-contacts` | List the caller's trusted contacts |
+| POST | `/api/v1/trusted-contacts` | Add a trusted contact |
+| PUT | `/api/v1/trusted-contacts/{id}` | Update a trusted contact |
+| DELETE | `/api/v1/trusted-contacts/{id}` | Delete a trusted contact |
+| POST | `/api/v1/safety-reports` | File a safety report |
+| GET | `/api/v1/safety-reports/me` | List the caller's safety reports |
+| POST | `/api/v1/emergency-alerts` | Create an SOS alert and dispatch configured deliveries |
+| GET | `/api/v1/emergency-alerts/me` | List the caller's SOS alert history |
+| GET | `/api/v1/emergency-alerts/active` | Read the active SOS alert |
+| GET | `/api/v1/emergency-alerts/{id}` | Read SOS alert detail |
+| GET | `/api/v1/emergency-alerts/{id}/deliveries` | Read masked delivery records |
+| POST | `/api/v1/emergency-alerts/{id}/resolve` | Resolve or dismiss an SOS alert |
+| GET | `/api/v1/emergency-access/{token}` | Trusted-contact emergency view |
+| POST | `/api/v1/emergency-delivery/webhooks/resend` | Signed Resend delivery webhook |
+| GET | `/api/v1/admin/emergency-alerts/monitoring` | Admin SOS delivery monitoring |
+| POST | `/api/v1/admin/emergency-alerts/{id}/retry` | Admin retry of failed deliveries |
 
 ## 3. Frontend setup
 
@@ -178,8 +203,9 @@ npm run dev
 
 Open http://localhost:5173. Pages: welcome, login, registration, dashboard,
 profile, find a ride, offer a ride, ride requests (incoming, outgoing and
-bookings), My Trips, trip details, and a 404 fallback. Unimplemented modules
-stay visibly marked as coming soon.
+bookings), My Trips, trip details, trusted contacts, notifications, Safety
+Center, SOS Emergency, ratings, administrator tools, settings, and a 404
+fallback.
 
 ## Environment variables
 
@@ -195,6 +221,10 @@ stay visibly marked as coming soon.
 | `AUTH_COOKIE_NAME`, `CSRF_COOKIE_NAME`, `CSRF_HEADER_NAME` | Session and CSRF cookie/header names |
 | `COOKIE_SECURE`, `COOKIE_SAMESITE` | Cookie hardening flags               |
 | `PROJECT_NAME`, `DEBUG`      | Service metadata and debug mode            |
+| `TRIP_START_WINDOW_MINUTES`  | How early a driver may start a trip (default 30) |
+| `SOS_DELIVERY_MODE`          | `disabled`, `mock`, `sandbox` or `live` |
+| `SOS_SMS_ENABLED`, `SOS_EMAIL_ENABLED` | Enable delivery channels for live SMS/email |
+| `SOS_*`, `MSG91_*`, `RESEND_*`, `EMERGENCY_*` | Delivery credentials, retries, webhooks and trusted-contact link settings. See `safe_miles_backend/docs/SOS_CONFIGURATION_GUIDE.md` |
 
 ### Frontend (`safe_miles_frontend/.env`)
 
@@ -218,6 +248,12 @@ Migrations create these tables (no seed data is inserted):
 8. `emergency_alerts`
 9. `ratings_reviews`
 10. `verification_submissions` (retained legacy table; no longer used by the app)
+11. `notifications`
+12. `user_preferences`
+13. `emergency_alert_deliveries`
+14. `emergency_access_tokens`
+15. `emergency_webhook_events`
+16. `admin_audit_log`
 
 Alembic commands:
 
@@ -265,10 +301,11 @@ python -m scripts.create_admin --email you@example.com
 - The backend smart-matching endpoint is connected to the Find a Ride page.
   Matching uses a straight-line geographic approximation because road-route
   geometry is not stored. See `safe_miles_backend/docs/matching.md`.
-- Women-only eligibility is enforced server-side: only users whose profile
-  gender is `woman` may offer or switch a ride to women-only, and ineligible
-  users cannot see women-only rides through list, detail, matching or booking
-  endpoints.
+- Women-only is a ride-level preference filter available to any authenticated
+  member. It is independent of the account profile and is not used to verify or
+  restrict access by gender. Existing `users.gender` values and legacy API
+  fields are retained for compatibility, but gender is no longer collected or
+  displayed in registration or profile screens and is not enforced anywhere.
 - Location autocomplete and reverse geocoding use Photon; maps use OpenStreetMap
   tiles through Leaflet. No geocoding API key is required.
 - The blue route preview uses an OSRM-compatible service. The default public
@@ -288,9 +325,15 @@ python -m scripts.create_admin --email you@example.com
 - A driver may start a trip only within `TRIP_START_WINDOW_MINUTES` (30 by
   default) of departure. Only the owning driver can start or complete; all
   transitions are locked and revalidated server-side.
-- Live tracking, contacts, the notification center and SOS remain marked as
-  coming soon. Booking- and trip-event notifications are stored and available
-  through the notifications API.
+- Trusted contacts, persistent notifications, safety reports, SOS alerts, trip
+  location sharing and settings are implemented. SOS records alerts even when
+  external delivery is disabled; mock mode simulates delivery without sending
+  SMS/email. See `safe_miles_backend/docs/SOS_IMPLEMENTATION.md` and
+  `safe_miles_backend/docs/SOS_CONFIGURATION_GUIDE.md`.
+- Notification preferences and live-location sharing are enforced server-side.
+  Safety and emergency notifications are always allowed and cannot be disabled.
+  Email and password changes require the current password; existing sessions are
+  not revoked. See `safe_miles_backend/docs/SETTINGS_IMPLEMENTATION.md`.
 - `.env` files are gitignored. Commit only `.env.example` files with
   placeholders.
 - The frontend and backend are independently installable and runnable.

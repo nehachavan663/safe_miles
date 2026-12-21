@@ -17,6 +17,7 @@ from app.routers import (
     emergency_webhooks,
     health,
     notifications,
+    preferences,
     ratings,
     rides,
     safety_reports,
@@ -86,6 +87,7 @@ app.include_router(users.router, prefix=API_V1_PREFIX)
 app.include_router(rides.router, prefix=API_V1_PREFIX)
 app.include_router(bookings.router, prefix=API_V1_PREFIX)
 app.include_router(notifications.router, prefix=API_V1_PREFIX)
+app.include_router(preferences.router, prefix=API_V1_PREFIX)
 app.include_router(trips.router, prefix=API_V1_PREFIX)
 app.include_router(trip_locations.router, prefix=API_V1_PREFIX)
 app.include_router(trusted_contacts.router, prefix=API_V1_PREFIX)
